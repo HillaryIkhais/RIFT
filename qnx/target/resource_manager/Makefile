@@ -5,28 +5,23 @@
 # QNX SDP 8.0 installed. Run: make
 #
 # The QNX toolchain (qcc, ntox86-*) is NOT available on macOS/ARM hosts.
-# This Makefile targets x86_64 QNX; on a host without QNX SDP it will
-# report the missing toolchain rather than silently produce a bad binary.
+# This Makefile targets x86_64 QNX; on a host without QNX SDP it reports the
+# missing toolchain rather than silently producing a bad binary.
 #
 
-QNX_TARGET ?=
-QNX_HOST    ?=
-
 CC = qcc -Vgcc_ntox86_64
-LD = $(CC)
 
-INCLUDES += -Iinclude
-
-CFLAGS += -O2 -Wall -Wextra $(INCLUDES)
+CFLAGS += -O2 -Wall -Wextra -Iinclude
 LDFLAGS += -lsocket
 
-TARGET = rift_resmgr
-SRCS = src/resmgr_main.c
-OBJS = $(SRCS:.c=.o)
+TARGETS = rift_resmgr rift_resmgr_deferred
 
-.PHONY: all clean block defer run install check-toolchain
+COMMON_SRCS = src/resmgr_main.c src/request_queue.c
+COMMON_OBJS = $(COMMON_SRCS:.c=.o)
 
-all: check-toolchain $(TARGET)
+.PHONY: all clean block defer check-toolchain
+
+all: check-toolchain $(TARGETS)
 
 check-toolchain:
 	@if ! command -v qcc >/dev/null 2>&1; then \
@@ -35,25 +30,22 @@ check-toolchain:
 		exit 2; \
 	fi
 
-$(TARGET): $(OBJS)
-	$(LD) $(LDFLAGS) -o $@ $(OBJS)
+# Version A: blocking handler (the faulty baseline).
+rift_resmgr: CFLAGS += -DDEFAULT_MODE=MODE_BLOCKING
+rift_resmgr: $(COMMON_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(COMMON_OBJS)
+
+# Version B: deferred reply (the corrected design).
+rift_resmgr_deferred: CFLAGS += -DDEFAULT_MODE=MODE_DEFERRED
+rift_resmgr_deferred: $(COMMON_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(COMMON_OBJS)
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-# Build Version A (blocking handler, the faulty baseline).
-block: CFLAGS += -DDEFAULT_MODE_BLOCKING
-block: check-toolchain $(TARGET)
+block: all
 
-# Build Version B (deferred reply, the corrected design).
-defer: CFLAGS += -DDEFAULT_MODE_DEFERRED
-defer: check-toolchain $(TARGET)
+defer: all
 
 clean:
-	rm -f $(OBJS) $(TARGET)
-
-run: $(TARGET)
-	qnxrun -t ntox86-$(TARGET) $(TARGET)
-
-install: $(TARGET)
-	install -m 755 $(TARGET) /usr/bin/
+	rm -f $(COMMON_OBJS) $(TARGETS)

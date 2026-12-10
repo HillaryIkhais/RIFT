@@ -47,7 +47,7 @@ class RemediationEngine:
         client_pids: Optional[List[int]] = None,
         pool_maximum: Optional[int] = None,
         response_budget_ns: Optional[int] = None,
-        diagnostic_budget_us: int = 50_000_000,
+        diagnostic_budget_us: int = 50_000,     # 50 ms expressed in microseconds
     ):
         self.target_pid = target_pid
         self.worker_tids = list(worker_tids)

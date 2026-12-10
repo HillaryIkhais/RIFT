@@ -1,16 +1,19 @@
 """Frozen QNX incident bundle assembly.
 
-A frozen incident contains the target manifest, raw + normalized trace,
-measured results, and a manifest hash over all artifact hashes. The original
-raw .kev trace is always retained; normalized output is an additional
-representation, not a replacement.
+A frozen incident contains the target manifest, the raw trace, the normalized
+trace, the measured results, the diagnosis, and a manifest hash over all
+artifact hashes. The original raw .kev trace is always retained; the
+normalized output is an additional representation, not a replacement.
 
-Replay/verification refuses to run if required files are missing or integrity
-checks fail.
+The seal is computed over the bytes that are actually on disk, so re-opening
+a bundle and re-computing the hash is meaningful: a tampered artifact, a
+tampered measurement or a tampered diagnosis all break the seal.
+
+Replay and verification refuse to run if required files are missing or if the
+integrity check fails.
 """
 from __future__ import annotations
 
-import copy
 import datetime
 import hashlib
 import json
@@ -22,6 +25,14 @@ from ..adapters.traceprinter import parse_traceprinter, TraceprinterParseError
 from .target_manifest import TargetManifest
 
 
+RAW_TRACE_NAME = "trace.kev"
+NORMALIZED_TRACE_NAME = "trace.traceprinter.txt"
+MANIFEST_NAME = "manifest.json"
+MEASURED_NAME = "measured_results.json"
+DIAGNOSIS_NAME = "diagnosis.json"
+SEAL_NAME = "seal.json"
+
+
 def _sha_file(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -30,14 +41,24 @@ def _sha_file(path: str) -> str:
     return h.hexdigest()
 
 
+def _json_native(value: Any) -> Any:
+    """Round-trip a value through JSON so what is hashed is what is stored."""
+    return json.loads(json.dumps(value, sort_keys=True, default=str))
+
+
 class IncidentBundle:
     """A frozen QNX incident, on disk under an incident directory."""
 
-    REQUIRED_ARTIFACTS = ("manifest.json", "trace.kev")
-
-    def __init__(self, incident_id: str, bundle_dir: str):
+    def __init__(
+        self,
+        incident_id: str,
+        bundle_dir: str,
+        raw_trace_name: str = RAW_TRACE_NAME,
+    ):
         self.incident_id = incident_id
         self.bundle_dir = bundle_dir
+        self.raw_trace_name = raw_trace_name
+        self.raw_trace_format = "kev" if raw_trace_name.endswith(".kev") else "text"
         self.manifest: Optional[TargetManifest] = None
         self.trace_raw_path: Optional[str] = None
         self.trace_normalized_path: Optional[str] = None
@@ -51,16 +72,34 @@ class IncidentBundle:
         return os.path.join(self.bundle_dir, name)
 
     def manifest_path(self) -> str:
-        return self._path("manifest.json")
+        return self._path(MANIFEST_NAME)
+
+    @property
+    def required_artifacts(self) -> List[str]:
+        return [MANIFEST_NAME, self.raw_trace_name]
 
     # ---- assembly ----
     def set_manifest(self, manifest: TargetManifest) -> None:
         self.manifest = manifest
 
-    def add_trace_raw(self, src_path: str) -> str:
-        """Copy the raw .kev trace into the bundle and record its hash."""
+    def add_trace_raw(
+        self, src_path: str, name: Optional[str] = None,
+        fmt: Optional[str] = None,
+    ) -> str:
+        """Copy the raw trace into the bundle and record its name.
+
+        `name` defaults to "trace.kev". When the source is a traceprinter
+        text file rather than a kernel event file, a different name and the
+        format "text" are recorded so the bundle never claims to hold a
+        .kev file it does not hold.
+        """
         os.makedirs(self.bundle_dir, exist_ok=True)
-        dst = self._path("trace.kev")
+        if name:
+            self.raw_trace_name = name
+        self.raw_trace_format = fmt or (
+            "kev" if self.raw_trace_name.endswith(".kev") else "text"
+        )
+        dst = self._path(self.raw_trace_name)
         shutil.copyfile(src_path, dst)
         self.trace_raw_path = dst
         return dst
@@ -68,7 +107,7 @@ class IncidentBundle:
     def add_trace_normalized(self, traceprinter_text: str, src_label: str = "") -> str:
         """Write normalized traceprinter output into the bundle."""
         os.makedirs(self.bundle_dir, exist_ok=True)
-        dst = self._path("trace.traceprinter.txt")
+        dst = self._path(NORMALIZED_TRACE_NAME)
         with open(dst, "w") as fh:
             fh.write(traceprinter_text)
         self.trace_normalized_path = dst
@@ -83,81 +122,129 @@ class IncidentBundle:
         return parse_traceprinter(text, source_file=self.trace_normalized_path)
 
     def set_measured_results(self, results: Dict[str, Any]) -> None:
-        self.measured_results = dict(results)
+        self.measured_results = _json_native(dict(results))
 
     def set_diagnosis(self, diagnosis: Dict[str, Any]) -> None:
-        self.diagnosis = dict(diagnosis)
+        self.diagnosis = _json_native(dict(diagnosis))
+
+    # ---- sealing ----
+    def _artifact_hashes(self) -> Dict[str, str]:
+        names = [self.raw_trace_name, NORMALIZED_TRACE_NAME, MANIFEST_NAME]
+        return {
+            name: (_sha_file(self._path(name)) if os.path.exists(self._path(name)) else "")
+            for name in names
+        }
+
+    def _read_json(self, name: str) -> Dict[str, Any]:
+        path = self._path(name)
+        if not os.path.exists(path):
+            return {}
+        with open(path) as fh:
+            try:
+                return json.load(fh)
+            except json.JSONDecodeError:
+                return {}
+
+    def _seal_payload(self, created_at: Optional[str]) -> Dict[str, Any]:
+        """The exact structure the manifest hash is computed over.
+
+        Everything is read back from disk so the seal always describes the
+        bytes that are actually stored.
+        """
+        return {
+            "incident_id": self.incident_id,
+            "created_at": created_at,
+            "manifest": self._read_json(MANIFEST_NAME),
+            "artifacts": self._artifact_hashes(),
+            "measured_results": self._read_json(MEASURED_NAME),
+            "diagnosis": self._read_json(DIAGNOSIS_NAME),
+        }
+
+    def _hash_payload(self, payload: Dict[str, Any]) -> str:
+        canon = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canon.encode()).hexdigest()
 
     def seal(self) -> str:
-        """Compute manifest hash over incident metadata and artifact hashes."""
-        artifacts: Dict[str, str] = {}
-        for name in ("trace.kev", "trace.traceprinter.txt", "manifest.json"):
-            p = self._path(name)
-            artifacts[name] = _sha_file(p) if os.path.exists(p) else ""
-
-        payload = {
-            "incident_id": self.incident_id,
-            "created_at": self.created_at,
-            "manifest": self.manifest.to_dict() if self.manifest else {},
-            "artifacts": artifacts,
-            "measured_results": self.measured_results,
-            "diagnosis": self.diagnosis,
-        }
-        canon = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-        self.manifest_hash = hashlib.sha256(canon.encode()).hexdigest()
+        """Compute the manifest hash over the artifacts on disk."""
+        if self.created_at is None:
+            self.created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self.manifest_hash = self._hash_payload(self._seal_payload(self.created_at))
         return self.manifest_hash
 
     def save(self) -> str:
-        """Persist manifest + seal. Returns manifest hash."""
+        """Persist the bundle and seal it. Returns the manifest hash."""
         os.makedirs(self.bundle_dir, exist_ok=True)
         self.created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
         if self.manifest:
             self.manifest.save(self.manifest_path())
-        self.measured_results_path = self._path("measured_results.json")
-        with open(self.measured_results_path, "w") as fh:
+        with open(self._path(MEASURED_NAME), "w") as fh:
             json.dump(self.measured_results, fh, indent=2, default=str)
-        self.diagnosis_path = self._path("diagnosis.json")
-        with open(self.diagnosis_path, "w") as fh:
+        with open(self._path(DIAGNOSIS_NAME), "w") as fh:
             json.dump(self.diagnosis, fh, indent=2, default=str)
         h = self.seal()
-        # Persist the seal itself.
-        with open(self._path("seal.json"), "w") as fh:
-            json.dump({"incident_id": self.incident_id, "manifest_hash": h, "sealed_at": self.created_at}, fh, indent=2)
+        with open(self._path(SEAL_NAME), "w") as fh:
+            json.dump(
+                {
+                    "incident_id": self.incident_id,
+                    "manifest_hash": h,
+                    "sealed_at": self.created_at,
+                    "raw_trace": self.raw_trace_name,
+                    "raw_trace_format": self.raw_trace_format,
+                },
+                fh,
+                indent=2,
+            )
         return h
 
-    # ---- integrity verification ----
-    def verify_integrity(self) -> List[str]:
-        """Return list of integrity problems (empty = OK)."""
-        problems: List[str] = []
-        for name in self.REQUIRED_ARTIFACTS:
-            if not os.path.exists(self._path(name)):
-                problems.append(f"missing required artifact: {name}")
-        if self.trace_raw_path and not os.path.exists(self.trace_raw_path):
-            problems.append("missing raw trace file")
-        seal_path = self._path("seal.json")
+    # ---- loading ----
+    @classmethod
+    def load(cls, incident_id: str, bundle_dir: str) -> "IncidentBundle":
+        """Re-open a sealed bundle from disk."""
+        seal_path = os.path.join(bundle_dir, SEAL_NAME)
+        raw_name = RAW_TRACE_NAME
+        created_at = None
+        stored_hash = None
         if os.path.exists(seal_path):
             with open(seal_path) as fh:
                 seal = json.load(fh)
-            stored = seal.get("manifest_hash")
-            # Recompute current hash of artifacts + manifest.
-            artifacts = {}
-            for name in ("trace.kev", "trace.traceprinter.txt", "manifest.json"):
-                p = self._path(name)
-                artifacts[name] = _sha_file(p) if os.path.exists(p) else ""
-            payload = {
-                "incident_id": self.incident_id,
-                "created_at": self.created_at,
-                "manifest": self.manifest.to_dict() if self.manifest else {},
-                "artifacts": artifacts,
-                "measured_results": self.measured_results,
-                "diagnosis": self.diagnosis,
-            }
-            canon = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-            current = hashlib.sha256(canon.encode()).hexdigest()
-            if stored != current:
-                problems.append("manifest hash mismatch — evidence tampered")
-        else:
+            raw_name = seal.get("raw_trace", RAW_TRACE_NAME)
+            created_at = seal.get("sealed_at")
+            stored_hash = seal.get("manifest_hash")
+
+        bundle = cls(incident_id, bundle_dir, raw_trace_name=raw_name)
+        bundle.created_at = created_at
+        bundle.manifest_hash = stored_hash
+        manifest_path = bundle.manifest_path()
+        if os.path.exists(manifest_path):
+            bundle.manifest = TargetManifest.load(manifest_path)
+        bundle.measured_results = bundle._read_json(MEASURED_NAME)
+        bundle.diagnosis = bundle._read_json(DIAGNOSIS_NAME)
+        bundle.trace_raw_path = bundle._path(raw_name)
+        bundle.trace_normalized_path = bundle._path(NORMALIZED_TRACE_NAME)
+        return bundle
+
+    # ---- integrity verification ----
+    def verify_integrity(self) -> List[str]:
+        """Return the list of integrity problems (empty list = intact)."""
+        problems: List[str] = []
+        for name in self.required_artifacts:
+            if not os.path.exists(self._path(name)):
+                problems.append(f"missing required artifact: {name}")
+        if not os.path.exists(self._path(NORMALIZED_TRACE_NAME)):
+            problems.append(f"missing required artifact: {NORMALIZED_TRACE_NAME}")
+        seal_path = self._path(SEAL_NAME)
+        if not os.path.exists(seal_path):
             problems.append("missing seal.json — bundle not sealed")
+            return problems
+
+        with open(seal_path) as fh:
+            seal = json.load(fh)
+        stored = seal.get("manifest_hash")
+        created_at = seal.get("sealed_at")
+
+        current = self._hash_payload(self._seal_payload(created_at))
+        if stored != current:
+            problems.append("manifest hash mismatch — evidence tampered")
         return problems
 
     def refuse_unless_intact(self) -> None:
@@ -177,11 +264,17 @@ def freeze_incident(
     traceprinter_text: str,
     measured_results: Dict[str, Any],
     diagnosis: Dict[str, Any],
+    raw_trace_name: Optional[str] = None,
+    raw_trace_format: Optional[str] = None,
 ) -> IncidentBundle:
     """Convenience: assemble, seal, and persist a frozen QNX incident bundle."""
-    bundle = IncidentBundle(incident_id, bundle_dir)
+    bundle = IncidentBundle(
+        incident_id,
+        bundle_dir,
+        raw_trace_name=raw_trace_name or RAW_TRACE_NAME,
+    )
     bundle.set_manifest(manifest)
-    bundle.add_trace_raw(raw_trace_path)
+    bundle.add_trace_raw(raw_trace_path, name=raw_trace_name, fmt=raw_trace_format)
     bundle.add_trace_normalized(traceprinter_text)
     bundle.set_measured_results(measured_results)
     bundle.set_diagnosis(diagnosis)

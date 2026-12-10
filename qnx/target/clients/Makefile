@@ -4,20 +4,22 @@
 # Build on a QNX SDP 8.0 development host: make
 #
 
-QNX_TARGET ?=
-
 CC = qcc -Vgcc_ntox86_64
 
 CFLAGS += -O2 -Wall -Wextra -Iinclude
 LDFLAGS += -lsocket
 
-TARGET = load_client
-SRCS = src/load_client.c
-OBJS = $(SRCS:.c=.o)
+TARGETS = load_client workload_controller
+
+LOAD_SRCS = src/load_client.c
+LOAD_OBJS = $(LOAD_SRCS:.c=.o)
+
+CTRL_SRCS = src/workload_controller.c
+CTRL_OBJS = $(CTRL_SRCS:.c=.o)
 
 .PHONY: all clean check-toolchain
 
-all: check-toolchain $(TARGET)
+all: check-toolchain $(TARGETS)
 
 check-toolchain:
 	@if ! command -v qcc >/dev/null 2>&1; then \
@@ -25,11 +27,14 @@ check-toolchain:
 		exit 2; \
 	fi
 
-$(TARGET): $(OBJS)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS)
+load_client: $(LOAD_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(LOAD_OBJS)
+
+workload_controller: $(CTRL_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(CTRL_OBJS)
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -f $(LOAD_OBJS) $(CTRL_OBJS) $(TARGETS)

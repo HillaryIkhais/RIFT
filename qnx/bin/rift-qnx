@@ -1,0 +1,20 @@
+#!/bin/sh
+#
+# RIFT-QNX host CLI wrapper.
+#
+# Runs the host tool straight from a clone — no installation, no packaging,
+# no third-party dependencies. The host analysis works on any machine with
+# Python 3.10+; the QNX target commands additionally need a QNX SDP 8.0
+# development host (or an ssh-reachable QNX target).
+#
+# Usage:
+#   qnx/bin/rift-qnx doctor
+#   qnx/bin/rift-qnx analyze --trace qnx/tests/fixtures/sample_blocking.traceprinter.txt
+#
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+QNX_ROOT=$(dirname "$SCRIPT_DIR")
+PYTHON="${PYTHON:-python3}"
+
+exec "$PYTHON" "$QNX_ROOT/host/rift_qnx/cli.py" "$@"

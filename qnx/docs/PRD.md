@@ -97,16 +97,33 @@ The demo must show:
 6. RIFT runs the same workload and actual QNX evidence shows failure removed
 7. RIFT exports verifiable resolution record
 
+### Current status against M0
+
+| # | Step | Status | Note |
+|---|---|---|---|
+| 1 | Genuine QNX RM fails under load | **Not yet exercised** | The RM is written against the QNX 8.0 API but has never been compiled — no QNX SDP on this machine |
+| 2 | Actual evidence captured in a real trace | **Not yet exercised** | `capture_run.sh` uses the real `tracelogger`/`traceprinter` invocations; never run against a live kernel |
+| 3 | RIFT freezes the conditions | **Done** | Hash-sealed bundle; the seal is computed over the bytes on disk and detects tampering |
+| 4 | Replays the workload, verifies the invariant is violated | **Mechanism done** | The replay path is implemented for `qnxrun`, `ssh` and QEMU; exercised only against fixtures |
+| 5 | A correction is applied | **Done** | The deferred-reply RM, built on the QNX-documented pattern |
+| 6 | Same workload, real evidence shows failure removed | **Mechanism done, fixture-backed** | The comparison is real; the "after" evidence in the demo is the fixture trace |
+| 7 | Verifiable resolution record exported | **Done** | JSON receipt, HTML report, JUnit XML, manifest hash |
+
+The honest summary: **steps 3, 5 and 7 are complete; steps 1, 2, 4 and 6
+require a QNX SDP 8.0 host to exercise.** Every command that needs QNX exits
+with an explicit environment error rather than reporting success. See
+`qnx/docs/AGENTS.md` for the full honesty table.
+
 ---
 
 ## 20 Judge Answers (extract from rubric)
 
-1. What failed? → Resource manager's receive reserve exhausted.
-2. Which threads/processes were involved? → RM workers TIDs, client TIDs from trace.
-3. What invariant was violated? → minimum_receive_blocked_workers >= 1 during active load.
-4. What is the defensible correction? → Deferred-completion pattern with rcvid + _RESMGR_NOREPLY + MsgReply.
-5. Does the correction pass against the same workload? → Verified by actual QNX trace evidence.
-6-20. See HACKATHON_CHANGELOG.md.
+1. What failed? → The resource manager's receive reserve was exhausted: zero pool workers in `RECEIVE` while requests were outstanding.
+2. Which threads/processes were involved? → The RM PID and worker TIDs and the client PIDs/TIDs, all **discovered from the trace** (the RM main thread, `tid == pid`, is excluded).
+3. What invariant was violated? → `minimum_receive_blocked_workers >= 1` during active load.
+4. What is the defensible correction? → The deferred-completion pattern QNX itself documents: save the `rcvid`, return `_RESMGR_NOREPLY`, reply later with `MsgReply()`.
+5. Does the correction pass against the same workload? → **Yes, against the fixture evidence in this repository** — the candidate is re-evaluated with the identical contract and workload. Against a live QNX target this requires the SDP; the command exits 3 with an explicit environment error until then.
+6-20. See `qnx/HACKATHON_CHANGELOG.md` for the file-level breakdown and `qnx/README.md` for build, run and verification instructions.
 
 ---
 

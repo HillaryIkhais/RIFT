@@ -85,6 +85,61 @@ so the same failure can be rifted and killed.
   fixed agent verifies the fix; neither guarantees the fix generalizes to
   other scenarios. That's what the incident library compounds over time.
 
+# RIFT-QNX — QNX Resource Manager Incident Replay & Assurance
+
+**When technology fails, make the failure reproducible.**
+
+An embedded service freezes. The system is restarted and everything looks
+normal. The engineering team cannot reproduce it — so they cannot diagnose it,
+and they cannot prove their fix worked. The next user may hit it again.
+
+RIFT-QNX applies the RIFT incident loop to **QNX 8.0** resource managers, so
+that a failure that disappeared before anyone could investigate it becomes a
+preserved, replayable, verifiable incident.
+
+```
+CAPTURE → FREEZE → REPRODUCE → DIAGNOS → FIX → VERIFY → RESOLVE
+```
+
+**The invariant it defends:** during active request load, a QNX resource
+manager must retain at least one worker in `RECEIVE`-blocked state. When it
+does not, no worker can accept new requests and clients pile up in `SEND`.
+QNX's own guidance warns against blocking a resource-manager worker on I/O
+and prescribes the deferred-reply pattern (`rcvid` → `_RESMGR_NOREPLY` →
+`MsgReply`).
+
+```
+qnx/
+  target/                # QNX SDP 8.0 x86_64 source
+    resource_manager/    # Dual-mode RM: blocking (fault) / deferred (fix)
+    clients/             # Concurrent multi-process, multi-thread workload
+    scripts/             # capture_run.sh (tracelogger + traceprinter), run_qemu.sh
+  host/rift_qnx/         # Host tool — parse, detect, seal, replay, verify
+  tests/                 # 54 host tests, one command, no QNX needed
+  docs/PRD.md            # Build-against spec
+  docs/demo.py           # The full incident loop, with live tamper detection
+```
+
+### Verify it in 60 seconds
+
+```bash
+python3 qnx/tests/run_all.py     # 54 host tests + the original RIFT suite + the demo
+```
+
+### Honest status
+
+The host tool — trace parser, contract detector, hash sealing, CLI and
+pipeline — is real and exercised (54 tests). The **QNX target code and the
+live kernel-trace capture path have never been compiled or run**, because the
+development machine has no QNX SDP and no QEMU. Every command that needs QNX
+exits with an explicit environment error rather than reporting success, and
+the demo states that its traces are fixtures.
+
+The full honesty table is in [`qnx/docs/AGENTS.md`](qnx/docs/AGENTS.md);
+the build and run instructions are in [`qnx/README.md`](qnx/README.md).
+
+---
+
 # DELTA — the side-effect firewall for autonomous AI
 
 **An agent shouldn't merely prove it achieved its goal. It must prove it
@@ -111,32 +166,5 @@ python3 test_delta.py   # 11 tests
 - `test_rift.py`, `test_llm_adapter.py`, `test_delta.py` — tests
 - `cli.py`, `mcp.py` — DELTA surface
 - `SUBMISSION.md` — submission copy
+- `qnx/` — RIFT-QNX: the QNX 8.0 resource-manager assurance tool (see above)
 
-# RIFT-QNX — QNX Resource Manager Incident Replay & Assurance
-
-A QNX 8.0-focused extension of RIFT that applies the same incident-to-resolution loop to
-real-time embedded systems:
-
-```
-qnx/
-  target/                # QNX SDP 8.0 resource manager + clients
-  host/rift_qnx/         # Trace parser, receive-reserve contract detector
-  tests/fixtures/        # Sample QNX traceprinter fixtures
-  docs/PRD.md            # RIFT-QNX build-against spec
-  docs/demo.py           # Full incident loop (capture, freeze, reproduce, verify)
-```
-
-**The problem**: QNX resource managers can stall when workers exhaust. Developers see traces but
-struggle to reproduce and verify fixes.
-
-**The solution**: Capture real QNX kernel traces → Freeze causal conditions → Reproduce on QEMU
-→ Verify the corrected design retains receive reserve and satisfies the invariant
-`minimum_receive_blocked_workers ≥ 1`.
-
-Run the demo:
-
-```bash
-python3 qnx/docs/demo.py
-```
-
-See `qnx/README.md` for details.

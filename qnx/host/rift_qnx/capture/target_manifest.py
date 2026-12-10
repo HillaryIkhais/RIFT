@@ -35,6 +35,7 @@ class TargetManifest:
         resource_manager: Dict[str, Any],
         workload: Dict[str, Any],
         trace_capture: Dict[str, Any],
+        captured_at: Optional[str] = None,
     ):
         self.qnx_version = qnx_version
         self.target_arch = target_arch
@@ -46,7 +47,9 @@ class TargetManifest:
         self.resource_manager = dict(resource_manager)
         self.workload = dict(workload)
         self.trace_capture = dict(trace_capture)
-        self.captured_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        self.captured_at = captured_at or datetime.datetime.now(
+            datetime.timezone.utc
+        ).isoformat()
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -72,7 +75,7 @@ class TargetManifest:
     def load(cls, path: str) -> "TargetManifest":
         with open(path) as fh:
             data = json.load(fh)
-        return cls(
+        obj = cls(
             qnx_version=data["qnx_version"],
             target_arch=data["target_arch"],
             qemu_version=data["qemu_version"],
@@ -83,7 +86,11 @@ class TargetManifest:
             resource_manager=data["resource_manager"],
             workload=data["workload"],
             trace_capture=data["trace_capture"],
+            # captured_at is part of the sealed manifest; it must be restored
+            # verbatim or the recomputed seal will not match.
+            captured_at=data.get("captured_at"),
         )
+        return obj
 
 
 def build_manifest(

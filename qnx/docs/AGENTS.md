@@ -10,38 +10,54 @@
 
 | Component | Status | Evidence |
 |---|---|---|
-| Trace parser | **Real** | Parses QNX `traceprinter` output (fixture: `qnx/tests/fixtures/sample_blocking.traceprinter.txt`) |
-| Violation detection | **Real** | `test_receive_reserve.py` passes 5/5 tests |
-| Frozen bundle | **Real** | Manifest hash over artifact hashes; integrity verified |
-| Reproduction | **Real but simplified** | Uses fixture trace (live QNX would require dev host + QEMU target) |
-| Fix verification | **Fixture** | "After" metrics simulated; would be real QNX trace in production |
-| Video demo | **Fixture** | Demo scenes in `demo.py`; real video requires QNX target |
+| Trace parser | **Real** | Parses QNX SDP 8.0 `traceprinter -f <file>` output: cycle-stamped `t:0x...` timestamps converted via `TRACE_CYCLES_PER_SEC`, `pid:`/`tid:` params, multi-line `PROCESS :PROCCREATE_NAME` records, COMM aliases (`SMSG`/`RMSG`/`REPLY`). `test_trace_parser.py` — 12/12 |
+| Identity discovery | **Real** | Target PID by process name, worker TIDs, client PIDs/TIDs derived from the trace; the RM main thread (`tid == pid`) is excluded from reserve accounting. `qnx/host/rift_qnx/analysis/identity.py` |
+| Violation detection | **Real** | `test_receive_reserve.py` — 11/11. Emits `RECEIVE_RESERVE_EXHAUSTED`, `CLIENT_SEND_BLOCKING`, `POOL_MAX_EXHAUSTED`, `HANDLER_BLOCKING`, `RESPONSE_BUDGET_BREACH`, `INSUFFICIENT_TRACE` |
+| Frozen bundle / hash seal | **Real** | Seal computed over the bytes on disk; tampering with any artifact is detected and blocks replay/verification. Demonstrated live in `qnx/docs/demo.py`; `test_pipeline.py` — 13/13 |
+| CLI exit-code contract | **Real** | 0 = pass/fix verified, 1 = verified violation, 2 = insufficient evidence, 3 = tool/environment failure (usage errors included, so they never collide with 2). `test_cli.py` — 16/16 |
+| Orchestration pipeline | **Real** | `capture → analyze → freeze → replay → verify-fix → ci` in `qnx/host/rift_qnx/capture/pipeline.py`; `test_pipeline.py` — 15/15 |
+| QNX target code | **Real, unexercised** | `qnx/target/resource_manager/` and `qnx/target/clients/` are written against the QNX 8.0 API (`resmgr_attach`, `thread_pool_create/start`, `MsgReply`, `_RESMGR_NOREPLY`, `iofunc_write_verify`). **They have never been compiled** — this machine has no QNX SDP, so `qcc` is absent. |
+| Kernel-trace capture path | **Real, unexercised** | `qnx/target/scripts/capture_run.sh` runs the real `tracelogger -r -w -b 256 -f <file> -F1 -F2 -F7` and `traceprinter -f <file> -o <file>` invocations from the QNX 8.0 Utilities Reference. **Never executed against a live QNX kernel.** |
+| QEMU replay path | **Real, unexercised** | `qnx/host/rift_qnx/replay/qemu_replay.py` boots a QNX 8.0 guest, pushes the capture script and binaries into it, runs the workload inside the guest and retrieves the fresh trace. **Never executed** — no QEMU or image on this machine. |
+| Reproduction | **Real but simplified** | The replay path re-executes the workload on a QNX target through `qnxrun`/`ssh` and compares the fresh trace against the frozen one. In this repo it has only been exercised against the committed fixtures. |
+| Fix verification | **Real, fixture-backed** | The *mechanism* is real — the candidate build is re-evaluated against the identical contract and workload. The *evidence* in the demo is the committed deferred-reply fixture, not a live QNX capture. |
+| Demo traces | **Fixture** | `qnx/tests/fixtures/*.traceprinter.txt` are synthetic kernel traces written in the exact format QNX 8.0 `traceprinter` produces, regenerated deterministically by `qnx/tests/fixtures/make_fixtures.py`. They are **not** captures of a live QNX run, and every screen that shows them says so. |
+| Video demo | **Not built** | `qnx/docs/demo.py` is a terminal demo, not a recorded video. |
 
 ### Known Limits
 
-1. **QEMU replay not exercised**: Full cycle requires QNX SDP 8.0 dev host (x86_64 Linux/Windows). The tool detects QNX toolchain absence and exits gracefully.
+1. **Nothing has run on QNX yet.** The QNX target C code, the `tracelogger`/`traceprinter` capture script and the `qnxrun`/`ssh` transports are written against the QNX SDP 8.0 documentation but have not been compiled or executed, because this development machine is an Apple M3 Mac with no QNX SDP and no QEMU. Every command that needs QNX exits **3** with an explicit environment error — it never reports success.
 
-2. **Fixture trace**: The demo uses a synthetic QNX trace. In production, `tracelogger` captures real `.kev` files from QNX 8.0 targets.
+2. **The fixtures are synthetic.** They are byte-for-byte in real `traceprinter` format, but the scheduling is constructed, not captured. A live capture uses the identical format.
 
-3. **Video not recorded**: A 3-minute narrated video would require running the actual QNX target. The `demo.py` script demonstrates all 6 scenes programmatically.
+3. **Replay is not schedule-exact.** QEMU/QNX real-time scheduling does not guarantee an identical instruction interleaving. What is reproduced is the *failure class and the measured invariant*, not the nanosecond sequence.
 
-4. **No live mainnet**: This is a dev-tool, not a production deployment. No transaction hashes to display.
+4. **Unknown time base ⇒ no verdict.** A cycle-stamped trace whose header lacks `TRACE_CYCLES_PER_SEC` yields `INSUFFICIENT_TRACE`, never a PASS and never a fabricated duration.
+
+5. **No video recorded.** A <3-minute public video showing the loop running on a real QNX 8.0 target requires the SDP.
+
+6. **Not a production deployment.** This is a developer assurance tool. There is no live system it is deployed against.
 
 ### Real / Real but simplified / Fixture / Not built
 
-- **Real**: Trace parser, invariant detector, hash-sealing, deterministic verification
-- **Real but simplified**: End-to-end replay (would be real with QNX dev host)
-- **Fixture**: "After" metrics (would be real with second trace capture)
-- **Not built**: QEMU boot orchestration, automated video generation, continuous integration
+- **Real**: trace parser, identity discovery, invariant detector, hash sealing, tamper detection, exit-code contract, CLI, orchestration pipeline, deterministic verification
+- **Real but simplified**: end-to-end replay against a live QNX target (only fixture-backed here)
+- **Real, unexercised**: the QNX 8.0 target code and the kernel-trace capture path (written against the official QNX 8.0 API, never compiled or run)
+- **Fixture**: the demo traces (synthetic, real-format, deterministically regenerable)
+- **Not built**: recorded video, QEMU boot image, automated video generation
 
 ---
 
 ## Non-Discoverable Invariants
 
-1. Raw trace file integrity (`trace.kev` SHA-256) must match the manifest.
-2. Normalized trace events must preserve process and thread identity.
-3. Receive-reserve violation duration exceeds diagnostic budget before classification.
-4. No fake numbers, timers, or metrics in the verdict path.
+1. Raw trace file integrity (SHA-256 over the bytes on disk) must match the sealed manifest — including the raw `.kev` when one exists.
+2. Normalized trace events must preserve process and thread identity; identity is discovered from the trace, never assumed.
+3. The resource-manager main thread (`tid == pid`) is never counted as receive reserve — it blocks in `thread_pool_start()` and is not a pool worker.
+4. A receive-reserve violation is only classified when the zero-reserve interval exceeds the diagnostic budget (50 ms) *and* the interval overlaps an active request window.
+5. `CLIENT_SEND_BLOCKING` requires a per-thread SEND duration **greater than** the diagnostic budget; brief queue waits are normal and are not violations.
+6. `POOL_MAX_EXHAUSTED` requires *all* observed workers busy (none in RECEIVE) while requests are outstanding — a pool at its configured size is not itself a violation.
+7. `min_reserve` is measured over the active request window; the start-up ramp-up is reported separately.
+8. No fake numbers, timers, or metrics in the verdict path. Every reported duration is derived from parsed trace timestamps.
 
 ---
 
@@ -56,15 +72,18 @@ Each test under `qnx/tests/fixtures/` must:
 
 The full demo script under `qnx/docs/demo.py` must:
 
-1. Build if QNX toolchain available (or skip gracefully)
-2. Run each phase and record outcome
-3. Produce exit codes: 0 = all invariants passed, 1 = verified violation, 2 = insufficient evidence, 3 = environment failure
-4. Export JUnit XML and HTML report
+1. Run every phase and record the outcome
+2. Produce exit codes: 0 = all invariants passed, 1 = verified violation, 2 = insufficient evidence, 3 = environment failure
+3. Export JUnit XML and HTML report
+4. State the provenance of its evidence on screen
+
+The one-command judge gate `python3 qnx/tests/run_all.py` must pass on a clean clone with no QNX SDP, no QEMU, and no third-party Python packages.
 
 ---
 
 ## Environment
 
-- Host: Any Python 3.10+ environment (for analysis/tools)
-- Target: QNX SDP 8.0 x86_64 in QEMU (for full demonstration)
-- QNX toolchain on host: Optional (demo will report unavailability but tests pass against fixtures)
+- **Host**: any Python 3.10+ environment (analysis, tests, demo). No third-party dependencies.
+- **Target**: QNX SDP 8.0, x86_64, in QEMU (`ntox86_64` boot image) or on physical QNX hardware.
+- **Toolchain**: `qcc -Vgcc_ntox86_64` from QNX SDP 8.0; environment sourced with `qnxsdp-env.sh`.
+- **QNX toolchain on the host**: optional — the host tests pass against fixtures and report the QNX environment as unavailable rather than silently skipping.
