@@ -11,25 +11,28 @@
 #   make doctor   # report the host and QNX environment
 #   make clean    # remove generated artifacts
 #
-QNX_ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-REPO_ROOT := $(patsubst %/,%,$(dir $(QNX_ROOT)))
+# Resolve this Makefile's directory through the shell: make's own path
+# functions split on spaces, and the checkout path may contain one.
+# Works for both `make -C qnx verify` and `make -f qnx/Makefile verify`.
+QNX_ROOT := $(shell cd "$(dir $(firstword $(MAKEFILE_LIST)))" && pwd)
+REPO_ROOT := $(shell cd "$(QNX_ROOT)/.." && pwd)
 PYTHON ?= python3
 
 .PHONY: verify demo fixtures doctor clean
 
 verify:
-	@$(PYTHON) $(QNX_ROOT)/tests/run_all.py
+	@$(PYTHON) "$(QNX_ROOT)/tests/run_all.py"
 
 demo:
-	@$(PYTHON) $(QNX_ROOT)/docs/demo.py
+	@$(PYTHON) "$(QNX_ROOT)/docs/demo.py"
 
 fixtures:
-	@$(PYTHON) $(QNX_ROOT)/tests/fixtures/make_fixtures.py
+	@$(PYTHON) "$(QNX_ROOT)/tests/fixtures/make_fixtures.py"
 
 doctor:
-	@$(PYTHON) $(QNX_ROOT)/host/rift_qnx/cli.py doctor
+	@$(PYTHON) "$(QNX_ROOT)/host/rift_qnx/cli.py" doctor
 
 clean:
-	@rm -rf $(REPO_ROOT)/.rift_store/qnx
-	@find $(QNX_ROOT) -name '__pycache__' -type d -prune -exec rm -rf {} +
+	@rm -rf "$(REPO_ROOT)/.rift_store/qnx"
+	@find "$(QNX_ROOT)" -name '__pycache__' -type d -prune -exec rm -rf {} +
 	@echo "cleaned generated artifacts"
