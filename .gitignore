@@ -10,6 +10,7 @@ __pycache__/
 .env
 venv/
 # RIFT-QNX demo/test outputs
+.rift_store/
 .rift_store/qnx/
 .rift_store/runs/
 .rift_store/incidents/

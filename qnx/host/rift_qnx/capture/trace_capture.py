@@ -36,7 +36,12 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-DEFAULT_STORE = os.path.join(".rift_store", "qnx")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# The store lives in the repository, not in whatever directory the command
+# happened to be invoked from, so `make -C qnx verify` and
+# `python3 qnx/tests/run_all.py` write to the same place.
+_REPO_ROOT = os.path.abspath(os.path.join(_HERE, "..", "..", "..", ".."))
+DEFAULT_STORE = os.path.join(_REPO_ROOT, ".rift_store", "qnx")
 SCRIPT_NAME = "capture_run.sh"
 
 
