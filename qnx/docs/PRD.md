@@ -129,7 +129,17 @@ with an explicit environment error rather than reporting success. See
 
 ## Internal Cutoff
 
-Substantial feature freeze: November 30, 2026, 23:59 UTC. No commits after submission deadline without explicit hold.
+**Official submission deadline: December 15, 2026, 8:00 PM WAT.** That is the
+date that matters — it is the QNX Global Hackathon 2026 closing time for the
+Devpost submission and the public video.
+
+The November 30, 2026 date that appears elsewhere in this repository is an
+*internal* feature-freeze target from the original project plan, not the
+competition deadline. It has no effect on when this submission is due and
+must not be read as one.
+
+Commits are accepted right up to the official deadline; anything that lands
+after December 15, 2026 8:00 PM WAT will not be part of the submission.
 
 ## Honesty
 

@@ -24,7 +24,7 @@ $ git diff main -- rift/ demo_rift.py test_rift.py
 |---|---|
 | `qnx/target/` | QNX SDP 8.0 x86_64 source (resource manager, clients, scenarios, capture scripts) |
 | `qnx/host/rift_qnx/` | Host-side Python tool (trace adapter, identity discovery, contract detector, capture pipeline, CLI, reports) |
-| `qnx/tests/` | 49 host tests across 4 suites + a fixture generator |
+| `qnx/tests/` | 91 checks across 5 Python suites + 1 C suite + a fixture generator |
 | `qnx/docs/` | PRD.md, AGENTS.md (honesty table), demo.py |
 
 ### QNX Target
@@ -45,6 +45,8 @@ $ git diff main -- rift/ demo_rift.py test_rift.py
 | `qnx/target/scripts/capture_run.sh` | **Live kernel-trace capture**: `tracelogger -r -w -b 256 -f "$KEV" -F1 -F2 -F7`, RM + workload launch, `pidinfo -T`, `traceprinter -f "$KEV" -o "$TP"`, `RIFT_CAPTURE_OK` trailer |
 | `qnx/target/scripts/capture_trace.sh` | Standalone capture window; correct `-f` flags and SIGINT flush |
 | `qnx/target/scripts/run_qemu.sh` | Boots QNX 8.0 x86_64 in QEMU (`qemu-system-x86_64`) |
+| `qnx/target/scripts/qnx_docker_build.sh` | Builds the four target binaries inside an x86-64 Linux container (`docker run --platform linux/amd64`) with the SDP mounted read-only — for development on an Apple Silicon Mac. The SDP is never copied into the repository. |
+| `qnx/target/scripts/record_environment.sh` | Records the SDP version, host OS and architecture, `qcc -Vgcc_ntox86_64` version, target variant and QEMU version as JSON. A result is only reproducible if the environment that produced it is known. |
 
 ### Host Tool
 
@@ -62,7 +64,7 @@ $ git diff main -- rift/ demo_rift.py test_rift.py
 | `qnx/host/rift_qnx/reports/html_report.py` | Interactive HTML incident report |
 | `qnx/host/rift_qnx/reports/junit_report.py` | JUnit XML; insufficient evidence is reported as skipped/error, never as a pass |
 | `qnx/host/rift_qnx/capture/qemu_runner.py` | Boots a QNX 8.0 guest in QEMU and drives it over its forwarded sshd; implements the same runner interface, so replay / verify-fix / CI work unchanged over QEMU |
-| `qnx/host/rift_qnx/replay/qemu_replay.py` | The QEMU replay itself: boot → wait for the guest → push the script and binaries → run the workload *inside* the guest with `tracelogger` attached → retrieve the fresh `.kev`, normalized trace and measurements |
+| `qnx/host/rift_qnx/replay/qemu_replay.py` | The QEMU replay itself: boot → wait for the guest → push the script and binaries → run the workload *inside* the guest with `tracelogger` attached → retrieve the fresh `.kev`, normalized trace and measurements. The virtio NIC is attached with the documented `netdev` property; the result tracks `guest_reachable`, `workload_executed` and `evidence_retrieved` separately, so a reachable port can never be mistaken for a completed replay |
 | `qnx/host/rift_qnx/replay/verify_fix.py` | Deterministic remediation engine: cause classification (A = pool capacity, B = blocking handler) and bounded candidate selection. Wired into the live pipeline — the frozen diagnosis records the cause class |
 | `qnx/host/rift_qnx/contracts/recovery_contract.py` | Pre-registered recovery contract, rollback plan and approval gate |
 
@@ -71,17 +73,19 @@ $ git diff main -- rift/ demo_rift.py test_rift.py
 | File | Purpose |
 |---|---|
 | `qnx/bin/rift-qnx` | Executable wrapper — runs the CLI from a clone, no installation |
-| `qnx/Makefile` | `make verify` (one-command judge gate), `make demo`, `make fixtures`, `make doctor`, `make clean` |
+| `qnx/Makefile` | `make verify` (one-command judge gate), `make demo`, `make fixtures`, `make doctor`, `make ctest`, `make clean` |
 
 ### Tests
 
 | File | Covers |
 |---|---|
-| `qnx/tests/run_all.py` | One-command suite runner (host tests + the original RIFT suite + the demo) |
+| `qnx/tests/run_all.py` | One-command suite runner (host tests + the original RIFT suite + the demo); prints the exact check total |
 | `qnx/tests/test_trace_parser.py` | 12/12 — real `traceprinter` format, header, cycle→µs conversion, identity, COMM aliases, malformed input, unknown time base |
 | `qnx/tests/test_receive_reserve.py` | 11/11 — detection, false-green guards, transient dips, dead workers, unknown time base, both fixtures |
 | `qnx/tests/test_cli.py` | 16/16 — the exit-code contract, environment failures, tamper refusal, the QEMU transport |
 | `qnx/tests/test_pipeline.py` | 15/15 — store, candidates, freeze/reload integrity, cause classification, replay, verify-fix, CI artifacts |
+| `qnx/tests/test_qemu_replay.py` | 14/14 — the QEMU command line, the environment checks, a failed boot, a reachable port without a workload run, a failed push, a failed capture script, missing trace artifacts |
+| `qnx/tests/test_request_queue.c` | 23/23 — the deferred-reply exactly-once invariant under contention; a shutdown that never releases a blocked consumer |
 | `qnx/tests/fixtures/make_fixtures.py` | Deterministic fixture generator (byte-identical on re-run) |
 | `qnx/tests/fixtures/sample_blocking.traceprinter.txt` | Baseline fixture — synthetic trace, real `traceprinter` format |
 | `qnx/tests/fixtures/sample_deferred.traceprinter.txt` | Corrected fixture — same workload, deferred handler |
@@ -155,7 +159,7 @@ Toolchain `qcc -Vgcc_ntox86_64`, environment from `qnxsdp-env.sh`.
 A: **No, and the repository says so everywhere.** This machine has no QNX SDP
 and no QEMU, so the target binaries were never compiled and no live `.kev` was
 captured. Every command that needs QNX exits **3** with an explicit reason.
-The host tool is real and has 54 passing tests.
+The host tool is real and has 91 passing checks.
 
 **Q: Then what is the demo actually showing?**
 A: The host tool doing real work on committed fixtures: parsing a trace in
@@ -166,8 +170,9 @@ on screen is produced by the code in front of you, and the demo labels its
 traces as fixtures.
 
 **Q: How do I verify in under a minute?**
-A: `python3 qnx/tests/run_all.py` — 54 host tests, the original RIFT suite and
-the demo. No QNX, no QEMU, no network, no third-party packages.
+A: `python3 qnx/tests/run_all.py` — 91 checks (68 Python tests + 23 C
+concurrency checks), the original RIFT suite and the demo. No QNX, no QEMU, no
+network, no third-party packages.
 
 **Q: How do I know the tool can't fake a PASS?**
 A: Exit code 2 means "insufficient evidence" and is never used for anything
@@ -205,8 +210,9 @@ artifacts in `.rift_store/qnx/` with no code changes.
 ## Verification Commands
 
 ```bash
-python3 qnx/tests/run_all.py          # 54 host tests + original RIFT suite + demo
+python3 qnx/tests/run_all.py          # 91 checks + original RIFT suite + demo
 make -C qnx verify                     # the same, via make
+make -C qnx ctest                      # the deferred-reply queue concurrency test alone
 ./qnx/bin/rift-qnx doctor             # environment report
 ./qnx/bin/rift-qnx analyze --trace qnx/tests/fixtures/sample_blocking.traceprinter.txt \
     --pool-maximum 4 --response-budget-ns 100000000

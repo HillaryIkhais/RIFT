@@ -10,6 +10,7 @@ third-party packages. The tests that need a live QNX target are exercised by
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,24 +28,32 @@ SUITES = [
     ("QEMU replay transport", os.path.join(HERE, "test_qemu_replay.py")),
 ]
 
+# Each Python suite prints "<name>: N/N pass"; the C suite prints
+# "N checks, M failures". The totals below are parsed from that output, so
+# the documented test count can never drift away from what actually runs.
+_COUNT_RE = re.compile(r"(\d+)\s*/\s*(\d+)\s+pass")
+_CHECKS_RE = re.compile(r"^(\d+)\s+checks,\s+(\d+)\s+failures", re.MULTILINE)
 
-def run_c_suite() -> bool:
+
+def run_c_suite() -> tuple[bool, int]:
     """Compile and run the deferred-reply queue concurrency test.
 
     The pending-request queue is plain POSIX, so it can be compiled and
     exercised with real threads on any host with a C compiler -- including
-    inside the x86_64 container used to cross-compile the QNX target.
+    inside the x86-64 container used to cross-compile the QNX target.
+
+    Returns ``(ok, number_of_checks)``.
     """
     source = os.path.join(HERE, "test_request_queue.c")
     queue = os.path.join(QNX_ROOT, "target", "resource_manager", "src", "request_queue.c")
     include = os.path.join(QNX_ROOT, "target", "resource_manager", "include")
     if not (os.path.exists(source) and os.path.exists(queue)):
-        return True
+        return True, 0
 
     compiler = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
     if not compiler:
         print("[SKIP] request queue concurrency   no C compiler on PATH")
-        return True
+        return True, 0
 
     tmpdir = tempfile.mkdtemp(prefix="rift-qnx-c-")
     binary = os.path.join(tmpdir, "test_request_queue")
@@ -57,23 +66,26 @@ def run_c_suite() -> bool:
         if build.returncode != 0:
             print("[FAIL] request queue concurrency   compilation failed")
             print(build.stderr.strip()[-2000:])
-            return False
+            return False, 0
         run = subprocess.run([binary], capture_output=True, text=True)
         status = "PASS" if run.returncode == 0 else "FAIL"
         print("[%s] request queue concurrency   test_request_queue.c" % status)
         out = (run.stdout or "").strip().splitlines()
         if out:
             print("       %s" % out[-1])
+        match = _CHECKS_RE.search(run.stdout or "")
+        checks = int(match.group(1)) if match else 0
         if run.returncode != 0:
             print(run.stdout.strip()[-2000:])
-            return False
-        return True
+            return False, checks
+        return True, checks
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 def main() -> int:
     failed = []
+    python_checks = 0
     for name, path in SUITES:
         if not os.path.exists(path):
             continue
@@ -83,13 +95,18 @@ def main() -> int:
         out = (proc.stdout or "").strip().splitlines()
         if out:
             print("       %s" % out[-1])
+        match = _COUNT_RE.search(proc.stdout or "")
+        if match:
+            python_checks += int(match.group(2))
         if proc.returncode != 0:
             failed.append(name)
             if proc.stderr:
                 print(proc.stderr.strip()[-2000:])
 
-    if not run_c_suite():
+    c_ok, c_checks = run_c_suite()
+    if not c_ok:
         failed.append("request queue concurrency")
+    total_checks = python_checks + c_checks
 
     # The original RIFT simulator must stay untouched and keep passing.
     original = os.path.join(REPO_ROOT, "test_rift.py")
@@ -118,7 +135,12 @@ def main() -> int:
     if failed:
         print("FAILED: %s" % ", ".join(failed))
         return 1
-    print("All RIFT-QNX host suites passed.")
+    print(
+        "All RIFT-QNX host suites passed: "
+        "%d checks (%d Python tests + %d C concurrency checks), "
+        "plus the original RIFT suite and the hero demo."
+        % (total_checks, python_checks, c_checks)
+    )
     return 0
 
 

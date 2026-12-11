@@ -11,7 +11,7 @@ actually removes it.
 RIFT-QNX closes that gap with one deterministic loop:
 
 ```
-CAPTURE → FREEZE → REPRODUCE → DIAGNOS → FIX → VERIFY → RESOLVE
+CAPTURE → FREEZE → REPRODUCE → DIAGNOSE → FIX → VERIFY → RESOLVE
 ```
 
 **Model proposes. RIFT decides. Evidence verifies.** No model is in the
@@ -23,7 +23,7 @@ verdict path, and missing evidence is never converted into a PASS.
 
 | | |
 |---|---|
-| **Host tool (parser, detector, sealing, CLI, pipeline)** | **Real and exercised** — 49 tests, one command, no QNX needed |
+| **Host tool (parser, detector, sealing, CLI, pipeline)** | **Real and exercised** — 91 checks (68 Python tests + 23 C concurrency checks), one command, no QNX needed |
 | **QNX target code + kernel-trace capture path** | **Real, written against the QNX 8.0 API — but never compiled or run here** |
 | **Demo evidence** | **Fixture**: synthetic kernel traces in the exact format QNX 8.0 `traceprinter -f` produces |
 
@@ -31,8 +31,9 @@ This repository was developed on an Apple M3 Mac with **no QNX SDP and no
 QEMU**, so the QNX binaries could not be built and no genuine `.kev` could be
 captured. Rather than fake it, every command that needs QNX exits **3** with
 an explicit environment error, and every screen that shows a fixture says it
-is a fixture. The QNX-specific code is complete and API-correct; it needs a
-QNX SDP 8.0 host to exercise. See
+is a fixture. The QNX-specific code is written against the documented QNX 8.0
+API and **has not been compiled**, so it cannot be called API-correct; it
+needs a QNX SDP 8.0 host to exercise. See
 [`qnx/docs/AGENTS.md`](docs/AGENTS.md) for the full honesty table.
 
 ---
@@ -186,13 +187,21 @@ python3 qnx/tests/run_all.py
        test_cli: 16/16 pass
 [PASS] capture pipeline             test_pipeline.py
        test_pipeline: 15/15 pass
+[PASS] QEMU replay transport        test_qemu_replay.py
+       test_qemu_replay: 14/14 pass
+[PASS] request queue concurrency   test_request_queue.c
+       test_request_queue: all checks pass
 [PASS] original RIFT suite          test_rift.py
 [PASS] hero demo                    qnx/docs/demo.py
 
-All RIFT-QNX host suites passed.
+All RIFT-QNX host suites passed: 91 checks (68 Python tests + 23 C
+concurrency checks), plus the original RIFT suite and the hero demo.
 ```
 
 Equivalently: `make -C qnx verify`.
+
+The C suite can also be run on its own: `make -C qnx ctest`. It needs only a
+C compiler — no QNX, no third-party libraries.
 
 ---
 
@@ -389,7 +398,8 @@ qnx/
     resource_manager/          resmgr_main.c, request_queue.c, Makefile
     clients/                   load_client.c, workload_controller.c, Makefile
     scenarios/                 blocking-handler.yaml, deferred-reply.yaml
-    scripts/                   capture_run.sh, capture_trace.sh, run_qemu.sh
+    scripts/                   capture_run.sh, capture_trace.sh, run_qemu.sh,
+                               qnx_docker_build.sh, record_environment.sh
   host/rift_qnx/               Host tool (runs anywhere)
     adapters/traceprinter.py   Parse real QNX traceprinter output
     analysis/identity.py       Trace-derived PID/TID discovery
@@ -400,7 +410,9 @@ qnx/
     replay/verify_fix.py       Cause classification (A/B), candidate selection
     reports/                   html_report.py, junit_report.py
     cli.py                     rift-qnx
-  tests/                       run_all.py + 4 suites (54 tests)
+  tests/                       run_all.py + 5 Python suites + 1 C suite
+                               (91 checks: 68 Python + 23 C)
+    test_request_queue.c       Deferred-reply queue concurrency test
     fixtures/                  make_fixtures.py + 2 trace fixtures
   docs/                        PRD.md, AGENTS.md, demo.py
   README.md                    this file
