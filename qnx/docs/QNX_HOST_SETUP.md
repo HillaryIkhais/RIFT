@@ -158,8 +158,22 @@ The QNX cross-compiler is an x86-64 Linux program. Docker's `linux/amd64`
 emulation gives you a genuine x86-64 Linux userland, which is enough to run
 `qcc`.
 
+First install SDP 8.0 headlessly into `~/qnx800-sdp` (QNX Software Center
+CLI inside an Ubuntu 22.04 `linux/amd64` container, following QNX's
+documented CI recipe). This needs a myQNX account with the free
+non-commercial licence accepted and deployed — that acceptance is the
+account holder's to perform:
+
 ```bash
-QNX_SDP=~/qnx800 ./qnx/target/scripts/qnx_docker_build.sh
+# in YOUR terminal — never paste secrets into a chat or commit them
+export QNX_USER='you@example.com' QNX_PASS='…' QNX_LICENSE='XXXX-…'
+./qnx/target/scripts/qnx_docker_sdp_install.sh
+```
+
+Then build:
+
+```bash
+QNX_SDP=~/qnx800-sdp ./qnx/target/scripts/qnx_docker_build.sh
 ```
 
 The SDP is mounted **read-only** at `/opt/qnx800`. Nothing about it is copied
