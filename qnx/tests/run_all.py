@@ -10,8 +10,10 @@ third-party packages. The tests that need a live QNX target are exercised by
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 QNX_ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -24,6 +26,50 @@ SUITES = [
     ("capture pipeline", os.path.join(HERE, "test_pipeline.py")),
     ("QEMU replay transport", os.path.join(HERE, "test_qemu_replay.py")),
 ]
+
+
+def run_c_suite() -> bool:
+    """Compile and run the deferred-reply queue concurrency test.
+
+    The pending-request queue is plain POSIX, so it can be compiled and
+    exercised with real threads on any host with a C compiler -- including
+    inside the x86_64 container used to cross-compile the QNX target.
+    """
+    source = os.path.join(HERE, "test_request_queue.c")
+    queue = os.path.join(QNX_ROOT, "target", "resource_manager", "src", "request_queue.c")
+    include = os.path.join(QNX_ROOT, "target", "resource_manager", "include")
+    if not (os.path.exists(source) and os.path.exists(queue)):
+        return True
+
+    compiler = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if not compiler:
+        print("[SKIP] request queue concurrency   no C compiler on PATH")
+        return True
+
+    tmpdir = tempfile.mkdtemp(prefix="rift-qnx-c-")
+    binary = os.path.join(tmpdir, "test_request_queue")
+    compile_cmd = [
+        compiler, "-O2", "-Wall", "-Wextra", "-o", binary,
+        "-I", include, source, queue, "-lpthread",
+    ]
+    try:
+        build = subprocess.run(compile_cmd, capture_output=True, text=True)
+        if build.returncode != 0:
+            print("[FAIL] request queue concurrency   compilation failed")
+            print(build.stderr.strip()[-2000:])
+            return False
+        run = subprocess.run([binary], capture_output=True, text=True)
+        status = "PASS" if run.returncode == 0 else "FAIL"
+        print("[%s] request queue concurrency   test_request_queue.c" % status)
+        out = (run.stdout or "").strip().splitlines()
+        if out:
+            print("       %s" % out[-1])
+        if run.returncode != 0:
+            print(run.stdout.strip()[-2000:])
+            return False
+        return True
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 def main() -> int:
@@ -41,6 +87,9 @@ def main() -> int:
             failed.append(name)
             if proc.stderr:
                 print(proc.stderr.strip()[-2000:])
+
+    if not run_c_suite():
+        failed.append("request queue concurrency")
 
     # The original RIFT simulator must stay untouched and keep passing.
     original = os.path.join(REPO_ROOT, "test_rift.py")

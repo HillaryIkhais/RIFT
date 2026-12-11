@@ -20,3 +20,13 @@ venv/
 .rift_store/replays/
 .replay_test/
 .replay_test_llm/
+# RIFT-QNX build artifacts (QNX target binaries and the host C test)
+qnx/target/resource_manager/rift_resmgr
+qnx/target/resource_manager/rift_resmgr_deferred
+qnx/target/resource_manager/*.o
+qnx/target/clients/load_client
+qnx/target/clients/workload_controller
+qnx/target/clients/*.o
+qnx/tests/.test_request_queue
+*.kev
+*.traceprinter.txt

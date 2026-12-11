@@ -55,6 +55,13 @@ int request_queue_push(request_queue_t *q, const pending_request_t *req)
 
     pthread_mutex_lock(&q->lock);
 
+    /* A queue that is shutting down accepts no more work. */
+    if (q->shutting_down) {
+        q->rejected++;
+        pthread_mutex_unlock(&q->lock);
+        return -1;
+    }
+
     /* Find a genuinely free slot. A slot is free when it was never used, or
        when it was popped (the pop path clears rcvid to -1). */
     size_t slot = q->capacity;
@@ -88,6 +95,12 @@ int request_queue_pop(request_queue_t *q, pending_request_t *req)
 
     pthread_mutex_lock(&q->lock);
     while (q->count == 0) {
+        /* The header promises that a pop on a shut-down queue fails rather
+           than blocking forever. */
+        if (q->shutting_down) {
+            pthread_mutex_unlock(&q->lock);
+            return -1;
+        }
         if (pthread_cond_wait(&q->not_empty, &q->lock) != 0) {
             pthread_mutex_unlock(&q->lock);
             return -1;
@@ -131,6 +144,7 @@ void request_queue_shutdown(request_queue_t *q)
         return;
     }
     pthread_mutex_lock(&q->lock);
+    q->shutting_down = 1;
     pthread_cond_broadcast(&q->not_empty);
     pthread_mutex_unlock(&q->lock);
 }

@@ -29,6 +29,7 @@ typedef struct {
     size_t             pushed;     /* total pushes (monotonic counter) */
     size_t             popped;     /* total pops (monotonic counter) */
     size_t             rejected;   /* pushes refused because the queue was full */
+    int                shutting_down; /* set by request_queue_shutdown() */
     pthread_mutex_t    lock;
     pthread_cond_t     not_empty;
 } request_queue_t;
