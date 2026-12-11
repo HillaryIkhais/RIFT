@@ -224,6 +224,13 @@ detector keeps them strictly separate and says which is which.
 QNX hardware
 **Toolchain**: `qcc -Vgcc_ntox86_64`, environment sourced with `qnxsdp-env.sh`
 
+Honest status: this project was developed on an Apple Silicon Mac with no
+QNX SDP installed, so the host tool below is fully exercised now, while the
+target build commands are the exact path on an authorised SDP 8.0 host
+(`qnx/target/scripts/record_environment.sh` records SDP/compiler/QEMU
+versions and host OS for any run that produces evidence). Nothing about
+the SDP is committed to the repository.
+
 ### Verify the host tool (no QNX needed)
 
 ```bash
@@ -310,6 +317,57 @@ category: *"a host-based tool running on Windows, macOS, or Linux that builds,
 tests, analyzes, or otherwise supports software targeting QNX 8.0."*
 RIFT-QNX analyses QNX 8.0 kernel traces, evaluates a QNX resource-manager
 contract, and verifies a QNX-specific correction.
+
+### Main technology requirement — named products
+
+RIFT-QNX meets the requirement on **both** eligible routes: it is a
+host-based tool that analyses and verifies software targeting QNX 8.0,
+and the software it targets is a genuine QNX 8.0 resource manager.
+
+- **QNX SDP 8.0 (via QNX Everywhere)** — the target operating system and
+  toolchain. Obtained under the free non-commercial licence on an
+  authorised x86-64 host; never committed to this repository.
+- **`qcc -Vgcc_ntox86_64`** — compiles both target components:
+  `qnx/target/resource_manager/Makefile` (`rift_resmgr`,
+  `rift_resmgr_deferred`) and `qnx/target/clients/Makefile`
+  (`load_client`, `workload_controller`). Both Makefiles fail loudly when
+  `qcc` is absent instead of producing a bad binary.
+- **Neutrino message passing** — the client/server fabric of the product:
+  clients `open()`/`write()` to the manager (`load_client.c`); the manager
+  saves the receive id and replies with `MsgReply()` (`resmgr_main.c:140`),
+  exactly once per request.
+- **QNX resource-manager framework** — `resmgr_attach()` registers
+  `/dev/rift_resmgr` (`resmgr_main.c:310`); handlers are
+  `blocking_handler()` (:92, the faulty baseline) and
+  `deferred_handler()` (:149, the fix) returning `_RESMGR_NOREPLY` (:176)
+  so the worker returns to `RECEIVE`; `iofunc_write_verify()` (:188) is the
+  standard I/O plumbing.
+- **QNX thread pool** — `thread_pool_create()` / `thread_pool_start()` with
+  `lo_water`/`increment`/`hi_water`/`maximum` attributes: the exhaustion
+  knob the invariant is measured against.
+- **QNX kernel tracing utilities** — `qnx/target/scripts/capture_run.sh`
+  runs the documented `tracelogger -r … -f <file> -F1 -F2 -F7`,
+  `traceprinter -f <file> -o <file>` and `pidinfo -T` invocations. The host
+  detector (`qnx/host/rift_qnx/analysis/receive_reserve.py`,
+  `evaluate()` at :98) reads THREAD states `THRECEIVE`/`THSEND` and COMM
+  `SMSG`/`RMSG`/`REPLY` events out of that trace — QNX's vocabulary, not an
+  invented one.
+- **QEMU `ntox86_64` guest** — `qnx/target/scripts/run_qemu.sh` and
+  `qnx/host/rift_qnx/replay/qemu_replay.py` boot the x86_64 guest with
+  `virtio-net-pci,netdev=net0`, push the capture script and binaries in,
+  run the workload inside the guest and retrieve the fresh trace. The
+  command line is covered by 14 tests; it has not been booted here because
+  no SDP image exists on the development machine.
+
+In the demo film (https://youtu.be/CIahzNMIFb8): **0:57** the real CLI
+reproduces the violation from a trace (exit 1); **1:33** the deferred
+correction passes the same contract and `verify-fix` returns
+`FIX_VERIFIED`; **1:59** the QNX target source and capture commands are
+shown, with the on-screen statement that no live SDP/QEMU exists on the
+recording machine — `replay` returns INSUFFICIENT (exit 3) rather than a
+fabricated pass. The demo traces are committed fixtures in exact QNX 8.0
+`traceprinter -f` format, labelled as fixtures on screen; a live capture
+through `capture_run.sh` uses the identical format.
 
 ---
 
