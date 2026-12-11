@@ -1,0 +1,5 @@
+rift-qnx freeze
+  incident:   RIFT-QNX-INC-DEMO
+  bundle:     /Users/ikhaisoshuare/AI BUILDERS/.rift_store/qnx/incidents/RIFT-QNX-INC-DEMO
+  manifest hash: fc6677b87f2c33e8f1ef39e0ccd336aa8b53c2a831e3caa8bebb23cf18a90326
+  integrity: intact

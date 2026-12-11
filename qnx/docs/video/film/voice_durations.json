@@ -1,0 +1,25 @@
+{
+  "voice": "af_bella",
+  "engine": "Kokoro-82M",
+  "speed": 0.95,
+  "lines": [
+    "Your software says the bug is fixed. Great. But how would you actually know?",
+    "Here's the nightmare. A busy QNX system freezes. Work piles up. Clients wait. Then the moment passes, everything restarts, and nobody can ever reproduce it again. So was it fixed? Nobody knows.",
+    "That's the hole RIFT-QNX fills. It catches the failure as it happened, locks the evidence away untouched, then tests your fix under the exact same conditions. Not a new test. The original failure.",
+    "Watch it work. First, it tells you the truth about this machine. No QNX toolkit here, and it won't pretend otherwise. Then it opens the failing trace. Zero workers ready. Two hundred and forty eight milliseconds stuck. Exit one. The failure, reproduced on demand.",
+    "And the evidence is sealed. Touch one byte, and the next check refuses to run. No quiet edits.",
+    "Now the fix. The worker stops holding everything up and replies when the work is done. Same load. Same rules. Reserve never hits zero again. And crucially, it's checked against the original failure, not some easier rerun.",
+    "And this runs against real QNX software, built for the real QNX resource manager. When there's no live QNX machine to replay on, it says so and stops, instead of inventing a pass. That's the whole point. Proof, not promises.",
+    "A fix isn't proven because someone says it worked. It's proven when the failure is tested again, and fails to happen. RIFT-QNX. Make remediation testable."
+  ],
+  "durationsMs": [
+    5525,
+    14750,
+    14300,
+    18800,
+    7050,
+    15475,
+    17150,
+    11425
+  ]
+}

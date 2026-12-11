@@ -1,0 +1,6 @@
+rift-qnx replay --incident RIFT-QNX-INC-DEMO
+  frozen classification: RECEIVE_RESERVE_EXHAUSTED
+  replay classification:  —
+  verdict: INSUFFICIENT
+  detail: 'qnxrun' not found on PATH — a QNX SDP 8.0 development host is required (source qnxsdp-env.sh)
+  exit code: 3

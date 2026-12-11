@@ -1,0 +1,10 @@
+node_modules/
+probe/
+frames/
+voice/
+qc/
+qc-contact.png
+mix.wav
+render*.log
+*.html.mp4
+qc-contact-full.png

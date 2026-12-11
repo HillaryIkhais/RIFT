@@ -1,0 +1,7 @@
+rift-qnx verify-fix --incident RIFT-QNX-INC-DEMO --candidate deferred_handler
+  baseline classification: RECEIVE_RESERVE_EXHAUSTED
+  candidate classification: PASS
+  candidate evidence: /Users/ikhaisoshuare/AI BUILDERS/qnx/tests/fixtures/sample_deferred.traceprinter.txt
+  verdict: FIX_VERIFIED
+  detail: the candidate passed the same receive-reserve contract under the same workload
+  exit code: 0

@@ -1,6 +1,13 @@
 # RIFT-QNX demo video — recording rig and regeneration
 
-`recording/recording.voiceover.mp4` is the submission video: 130.6 s,
+> **Superseded (2026-12-11):** the submission film is now
+> `film/RIFT-DEMO.mp4` (see `film/README.md`) - a directed motion-design
+> film built from actual CLI captures. The browser-terminal recording
+> documented below is kept as a previous concept and as an alternative
+> regeneration path; its rig and honesty rules remain accurate for that
+> artefact.
+
+`recording/recording.voiceover.mp4` is the earlier submission video: 130.6 s,
 1920×1080, public-video-safe (local `espeak-ng` narration, no music, no
 copyrighted material). It records the **real CLI** running in a browser
 terminal against the committed fixtures. It is a host-tool demo: no QNX

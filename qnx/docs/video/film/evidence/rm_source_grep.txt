@@ -1,0 +1,13 @@
+13: *       completion worker, and returns _RESMGR_NOREPLY. The worker returns to
+15: *       MsgReply(). Clients legitimately wait in REPLY instead of SEND.
+17: * Path registration uses resmgr_attach() so the client can open()
+19: * thread_pool_start() pair whose attributes (lo_water, increment, hi_water,
+99:           error reply. Passing a *positive* errno as the MsgReply() status
+111:    MsgReply(ctp->rcvid, nbytes, NULL, 0);
+112:    return _RESMGR_NOREPLY;
+140:        int rc = MsgReply(pending.rcvid, (int)pending.nbytes, NULL, 0);
+175:    /* 3. return _RESMGR_NOREPLY so the worker returns to the receive pool */
+176:    return _RESMGR_NOREPLY;
+310:    if (resmgr_attach(dpp, &rattr, RESMGR_PATH, _FTYPE_ANY, 0,
+312:        fprintf(stderr, "rift_resmgr: resmgr_attach(%s) failed: %s\n",
+357:    thread_pool_start(pool);

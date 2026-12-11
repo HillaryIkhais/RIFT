@@ -1,0 +1,4 @@
+13:#   6. normalizes the trace with `traceprinter -f`,
+82:tracelogger -r -w -b 256 -f "${KEV}" -F1 -F2 -F7 &
+120:pidinfo -T > "${PIDINFO}" 2>&1 || pidinfo > "${PIDINFO}" 2>&1 || true
+126:traceprinter -f "${KEV}" -o "${TP}" || traceprinter -f "${KEV}" > "${TP}"

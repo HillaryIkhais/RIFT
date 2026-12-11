@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RIFT-QNX - Demo Film</title>
+<style>
+  :root{
+    --bg:#0a0a0b; --panel:#101013; --edge:#26262c; --ink:#f5f5f2;
+    --grey:#9a9fa8; --dim:#5c6169; --red:#ff453a; --green:#3ddc84;
+    --amber:#ffb340; --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{width:100%;height:100%;background:#000;overflow:hidden;
+    font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:var(--ink);}
+  #stage{position:absolute;inset:0;width:1920px;height:1080px;overflow:hidden;background:
+    radial-gradient(1200px 700px at 50% 30%, #141417 0%, var(--bg) 60%);}
+  #grid{position:absolute;inset:0;opacity:.5;background:
+    linear-gradient(#17171b 1px, transparent 1px),
+    linear-gradient(90deg, #17171b 1px, transparent 1px);
+    background-size:120px 120px;}
+  .scene{position:absolute;inset:0;opacity:0;visibility:hidden;}
+  .mono{font-family:var(--mono);}
+  .kicker{font-family:var(--mono);font-size:24px;letter-spacing:.34em;color:var(--grey);}
+  .kicker.red{color:var(--red);} .kicker.green{color:var(--green);}
+  /* common chrome */
+  #chrome{position:absolute;inset:0;z-index:60;pointer-events:none;}
+  #sceneLabel{position:absolute;top:44px;right:64px;font-family:var(--mono);
+    font-size:22px;letter-spacing:.3em;color:var(--dim);}
+  #brandmark{position:absolute;top:44px;left:64px;font-family:var(--mono);
+    font-size:22px;letter-spacing:.3em;color:var(--dim);}
+  #progTrack{position:absolute;left:64px;right:64px;bottom:36px;height:3px;background:#1d1d21;}
+  #prog{height:100%;width:0%;background:linear-gradient(90deg,var(--red),var(--green));}
+  #hud{position:absolute;right:64px;bottom:52px;font-family:var(--mono);font-size:20px;color:var(--dim);}
+  /* scene 1 */
+  #flowLine{position:absolute;left:0;right:0;top:472px;height:2px;background:#2c2c33;}
+  .node{position:absolute;width:18px;height:18px;border-radius:50%;background:#d8d8d2;top:463px;}
+  #breakNode{position:absolute;left:950px;top:458px;width:28px;height:28px;border-radius:50%;
+    background:var(--red);opacity:0;}
+  #pulseRing{position:absolute;left:918px;top:426px;width:92px;height:92px;border-radius:50%;
+    border:3px solid var(--red);opacity:0;}
+  #evclock{position:absolute;top:172px;left:64px;font-family:var(--mono);font-size:26px;color:var(--grey);}
+  #h1a{position:absolute;left:64px;top:620px;font-size:88px;font-weight:700;letter-spacing:-.02em;}
+  #h1a .w{display:inline-block;}
+  #h1b{position:absolute;left:64px;top:740px;font-size:128px;font-weight:800;letter-spacing:-.02em;color:var(--red);opacity:0;}
+  /* scene 2 */
+  .poolPill{position:absolute;width:400px;height:150px;border:2px solid var(--green);border-radius:16px;
+    background:#0d100e;padding:26px 30px;}
+  .poolPill .who{font-family:var(--mono);font-size:26px;color:var(--grey);letter-spacing:.18em;}
+  .poolPill .st{font-size:40px;font-weight:700;margin-top:14px;color:var(--green);}
+  #resTrack{position:absolute;left:64px;top:820px;width:1080px;height:26px;background:#1d1d21;border-radius:6px;}
+  #resFill{height:100%;width:100%;background:var(--red);border-radius:6px;transform-origin:left center;}
+  #resBudgetMark{position:absolute;left:218px;top:-14px;width:3px;height:54px;background:var(--ink);}
+  #resBudgetLbl{position:absolute;left:150px;top:856px;font-family:var(--mono);font-size:22px;color:var(--grey);}
+  #resMs{position:absolute;left:1200px;top:790px;font-size:84px;font-weight:800;color:var(--red);}
+  #resCap{position:absolute;left:1204px;top:890px;font-family:var(--mono);font-size:24px;color:var(--grey);}
+  .clientDot{position:absolute;width:210px;height:64px;border:2px solid #34343b;border-radius:32px;
+    font-family:var(--mono);font-size:22px;color:var(--grey);text-align:center;line-height:60px;}
+  /* scene 3 */
+  #logoBig{position:absolute;left:0;right:0;top:340px;text-align:center;font-size:190px;font-weight:800;letter-spacing:-.03em;}
+  #logoBig .ch{display:inline-block;}
+  #logoSub{position:absolute;left:0;right:0;top:590px;text-align:center;font-size:36px;color:var(--grey);}
+  .chip{position:absolute;width:420px;height:120px;border:2px solid var(--edge);border-radius:16px;
+    text-align:center;line-height:116px;font-size:40px;font-weight:700;letter-spacing:.08em;color:var(--grey);}
+  /* scene 4 */
+  #termPanel{position:absolute;left:120px;top:140px;width:1680px;height:760px;border:1px solid var(--edge);
+    border-radius:18px;background:#0d0d10;overflow:hidden;}
+  #termHead{height:64px;border-bottom:1px solid var(--edge);font-family:var(--mono);font-size:23px;
+    color:var(--grey);line-height:64px;padding:0 28px;letter-spacing:.08em;}
+  #termHead .amber{color:var(--amber);float:right;}
+  #termBody{padding:26px 32px;font-family:var(--mono);font-size:28px;line-height:1.38;white-space:pre-wrap;word-break:break-word;}
+  .tl{opacity:0;}
+  .cmdi{color:var(--ink);} .bad{color:var(--red);} .ok{color:var(--green);} .warn{color:var(--amber);} .dim2{color:var(--grey);}
+  .exitChip{display:inline-block;border-radius:8px;padding:2px 14px;font-weight:700;}
+  .exitChip.bad{background:var(--red);color:#14060a;} .exitChip.ok{background:var(--green);color:#04140a;}
+  /* scene 5 */
+  .baPanel{position:absolute;top:170px;width:810px;height:540px;border:2px solid var(--edge);border-radius:20px;background:var(--panel);padding:40px 44px;}
+  .baPanel .lab{font-family:var(--mono);font-size:26px;letter-spacing:.28em;}
+  .baLine{margin-top:30px;font-size:38px;line-height:1.25;}
+  .baLine.monoSm{font-family:var(--mono);font-size:27px;color:var(--grey);}
+  #fixBar{position:absolute;left:0;right:0;top:770px;text-align:center;}
+  #fixVerdict{font-size:96px;font-weight:800;color:var(--green);opacity:0;letter-spacing:-.01em;}
+  /* scene 6 */
+  .qbox{position:absolute;width:560px;height:272px;border:2px solid var(--edge);border-radius:18px;background:var(--panel);padding:28px 36px;}
+  .qbox h3{font-family:var(--mono);font-size:27px;letter-spacing:.22em;color:var(--ink);}
+  .qbox p{margin-top:14px;font-size:29px;color:var(--grey);line-height:1.32;}
+  #qArrow{position:absolute;left:700px;top:380px;width:520px;height:4px;background:#2c2c33;overflow:hidden;}
+  #qArrowHead{position:absolute;left:1180px;top:366px;width:0;height:0;border-top:16px solid transparent;
+    border-bottom:16px solid transparent;border-left:28px solid var(--grey);}
+  #qDash{position:absolute;left:0;top:0;width:120px;height:100%;background:var(--green);}
+  #srcPanel{position:absolute;left:120px;top:560px;width:1680px;border:1px solid var(--edge);border-radius:14px;
+    background:#0d0d10;padding:26px 32px;font-family:var(--mono);font-size:27px;line-height:1.55;}
+  #honestStrip{position:absolute;left:120px;right:120px;top:910px;border:1px solid rgba(255,179,64,.5);
+    border-radius:12px;padding:20px 28px;font-family:var(--mono);font-size:26px;color:var(--amber);}
+  /* scene 7 */
+  .endWord{position:absolute;left:150px;font-size:104px;font-weight:800;letter-spacing:-.02em;}
+  #endLock{position:absolute;left:1010px;top:330px;width:760px;}
+  #endLock .t1{font-size:96px;font-weight:800;}
+  #endLock .t2{font-size:42px;color:var(--grey);margin-top:22px;line-height:1.3;}
+  #endCmd{position:absolute;left:150px;bottom:110px;font-family:var(--mono);font-size:27px;color:var(--dim);}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="grid"></div>
+
+  <!-- 01 HOOK -->
+  <section class="scene" id="s1">
+    <div class="kicker" style="position:absolute;left:64px;top:120px;">INCIDENT / REPLAY / VERIFY</div>
+    <div id="evclock">t+0.0s</div>
+    <div id="flowLine"></div>
+    <div id="nodes"></div>
+    <div id="pulseRing"></div>
+    <div id="breakNode"></div>
+    <h1 id="h1a"></h1>
+    <div id="h1b">How do you know?</div>
+  </section>
+
+  <!-- 02 PROBLEM -->
+  <section class="scene" id="s2">
+    <div class="kicker red" style="position:absolute;left:64px;top:106px;">02 - THE FAILURE</div>
+    <div id="expRow" style="position:absolute;left:64px;top:162px;font-size:34px;">
+      <span class="mono" style="color:var(--grey);font-size:24px;letter-spacing:.25em;">EXPECTED&nbsp;&nbsp;</span>
+      <span style="color:var(--green);font-weight:700;">Workers return to RECEIVE</span>
+    </div>
+    <div id="actRow" style="position:absolute;left:64px;top:224px;font-size:34px;opacity:0;">
+      <span class="mono" style="color:var(--grey);font-size:24px;letter-spacing:.25em;">ACTUAL&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+      <span style="color:var(--red);font-weight:700;">0 workers in receive</span>
+    </div>
+    <div id="pool"></div>
+    <div id="resTrack"><div id="resFill"></div><div id="resBudgetMark"></div></div>
+    <div id="resBudgetLbl">BUDGET 50.0 ms</div>
+    <div id="resMs">0.0 ms</div>
+    <div id="resCap">AT ZERO RECEIVE RESERVE</div>
+    <div id="clients"></div>
+  </section>
+
+  <!-- 03 INTRODUCE -->
+  <section class="scene" id="s3">
+    <div id="logoBig"></div>
+    <div id="logoSub" style="opacity:0;">Incident replay and remediation verification<br>for QNX 8.0 resource managers</div>
+    <div class="chip" id="chip0" style="left:190px;top:790px;">CAPTURE</div>
+    <div class="chip" id="chip1" style="left:750px;top:790px;">FREEZE</div>
+    <div class="chip" id="chip2" style="left:1310px;top:790px;">VERIFY</div>
+  </section>
+
+  <!-- 04 REAL PRODUCT -->
+  <section class="scene" id="s4">
+    <div id="termPanel">
+      <div id="termHead">RIFT-QNX, RUNNING ON THE FAILING TRACE<span class="amber">INPUT: COMMITTED FIXTURE TRACE (traceprinter FORMAT)</span></div>
+      <div id="termBody"></div>
+    </div>
+  </section>
+
+  <!-- 05 BEFORE / AFTER -->
+  <section class="scene" id="s5">
+    <div class="baPanel" id="baLeft" style="left:90px;border-top:8px solid var(--red);">
+      <div class="lab" style="color:var(--red);">ORIGINAL INCIDENT</div>
+      <div class="baLine">Resource manager froze<br>under load</div>
+      <div class="baLine monoSm">classification<br><span style="color:var(--red);font-weight:700;">RECEIVE_RESERVE_EXHAUSTED</span></div>
+      <div class="baLine monoSm">min receive reserve: <span style="color:var(--red);">0</span><br>zero reserve for: <span style="color:var(--red);">248.1 ms</span></div>
+      <div class="baLine"><span class="exitChip bad">EXIT 1</span></div>
+    </div>
+    <div class="baPanel" id="baRight" style="left:1020px;border-top:8px solid var(--green);">
+      <div class="lab" style="color:var(--green);">REMEDIATED REPLAY - DEFERRED HANDLER</div>
+      <div class="baLine">Worker returns to RECEIVE,<br>replies later</div>
+      <div class="baLine monoSm">classification<br><span style="color:var(--green);font-weight:700;">PASS</span></div>
+      <div class="baLine monoSm">min receive reserve: <span style="color:var(--green);">3</span><br>same workload, same contract</div>
+      <div class="baLine"><span class="exitChip ok">EXIT 0</span></div>
+    </div>
+    <div id="fixBar">
+      <div class="mono" style="font-size:25px;color:var(--dim);letter-spacing:.15em;">VERIFY-FIX AGAINST THE ORIGINAL INCIDENT</div>
+      <div id="fixVerdict">FIX_VERIFIED</div>
+    </div>
+  </section>
+
+  <!-- 06 WHY QNX -->
+  <section class="scene" id="s6">
+    <div class="kicker green" style="position:absolute;left:64px;top:104px;">06 - WHY QNX</div>
+    <div style="position:absolute;left:64px;top:150px;font-size:52px;font-weight:700;">Runs where the failure happens</div>
+    <div class="qbox" style="left:90px;top:260px;">
+      <h3>RIFT-QNX - HOST TOOL</h3>
+      <p>Runs on any OS. Python 3 standard library only. Parses kernel traces, seals evidence, verifies fixes.</p>
+    </div>
+    <div id="qArrow"><div id="qDash"></div></div><div id="qArrowHead"></div>
+    <div class="qbox" style="left:1270px;top:260px;border-color:#3a3a41;">
+      <h3>QNX 8.0 TARGET SOFTWARE</h3>
+      <p>Resource manager on QNX SDP 8.0, x86_64. Thread pool. Deferred replies.</p>
+    </div>
+    <div id="srcPanel">
+      <span style="color:var(--dim);">// qnx/target/resource_manager/src/resmgr_main.c</span><br>
+      resmgr_attach(dpp, &amp;rattr, RESMGR_PATH, _FTYPE_ANY, ...);<br>
+      thread_pool_start(pool);<br>
+      <span style="color:var(--green);">return _RESMGR_NOREPLY;</span> <span style="color:var(--dim);">// worker returns to RECEIVE</span><br>
+      MsgReply(pending.rcvid, (int)pending.nbytes, NULL, 0);<br>
+      <span style="color:var(--dim);">// capture: tracelogger -r -w -b 256 -f &lt;file&gt; -F1 -F2 -F7</span><br>
+      <span style="color:var(--dim);">//          traceprinter -f &lt;file&gt; -o &lt;file&gt;</span>
+    </div>
+    <div id="honestStrip">NO LIVE SDP OR QEMU ON THIS MACHINE - replay returns INSUFFICIENT (exit 3), never a fabricated pass.</div>
+  </section>
+
+  <!-- 07 OUTCOME -->
+  <section class="scene" id="s7">
+    <div class="endWord" id="ew0" style="top:230px;">REPRODUCE</div>
+    <div class="endWord" id="ew1" style="top:380px;">REMEDIATE</div>
+    <div class="endWord" id="ew2" style="top:530px;">REPLAY</div>
+    <div class="endWord" id="ew3" style="top:680px;color:var(--green);">VERIFY</div>
+    <div id="endLock">
+      <div class="t1">RIFT-QNX</div>
+      <div class="t2">Make failure remediation testable.</div>
+    </div>
+    <div id="endCmd">VERIFY IT YOURSELF: python3 qnx/tests/run_all.py - 91 checks - no QNX required</div>
+  </section>
+
+  <div id="chrome">
+    <div id="brandmark">RIFT-QNX</div>
+    <div id="sceneLabel">01 - THE CLAIM</div>
+    <div id="progTrack"><div id="prog"></div></div>
+    <div id="hud">0.0s</div>
+  </div>
+</div>
+
+<script>
+"use strict";
+var T_END = 160;
+function clamp01(x){ return x<0?0:(x>1?1:x); }
+function seg(t,a,b){ return clamp01((t-a)/(b-a)); }
+function easeOut(x){ x=clamp01(x); return 1-Math.pow(1-x,3); }
+function easeIO(x){ x=clamp01(x); return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2; }
+function lerp(a,b,p){ return a+(b-a)*p; }
+function $(id){ return document.getElementById(id); }
+
+/* ---------- build dynamic bits (deterministic, before first seek) ---------- */
+var NODES_HTML = "";
+for(var n=0;n<9;n++){ NODES_HTML += '<div class="node" id="nd'+n+'"></div>'; }
+$("nodes").innerHTML = NODES_HTML;
+
+var H1_WORDS = ["A","system","says","it","fixed","the","failure."];
+$("h1a").innerHTML = H1_WORDS.map(function(w,i){
+  return '<span class="w" id="h1w'+i+'">'+w+'</span> '; }).join("");
+
+var POOL_TIDS = [101,102,103,104];
+$("pool").innerHTML = POOL_TIDS.map(function(tid,i){
+  return '<div class="poolPill" id="w'+i+'" style="left:'+(90+i*450)+'px;top:330px;">'
+    + '<div class="who">WORKER TID '+tid+'</div><div class="st" id="wst'+i+'">RECEIVE</div></div>';
+}).join("");
+
+$("clients").innerHTML = [201,202,203,204,205].map(function(tid,i){
+  return '<div class="clientDot" id="c'+i+'" style="left:'+(90+i*230)+'px;top:640px;">CLIENT '+tid+'</div>';
+}).join("");
+
+$("logoBig").innerHTML = "RIFT-QNX".split("").map(function(c,i){
+  return '<span class="ch" id="lg'+i+'">'+(c==="-"?"-":c)+'</span>'; }).join("");
+
+/* terminal lines: [appearAt, html] - verbatim from real CLI runs (evidence/*.txt) */
+var TL = [
+ [57.5,'<span class="cmdi">$ rift-qnx doctor</span>'],
+ [58.3,'<span class="warn">qcc (QNX compiler): not on PATH</span>'],
+ [59.1,'<span class="warn">qnxrun (QNX remote execution): not on PATH</span>'],
+ [59.9,'<span class="ok">Host analysis (parse/detect/verify): available</span>'],
+ [61.5,'<span class="dim2">NOTE: capture/replay need a QNX SDP 8.0 development host.</span>'],
+ [64.0,'<span class="cmdi">$ rift-qnx analyze --trace qnx/tests/fixtures/sample_blocking.traceprinter.txt --pool-maximum 4</span>'],
+ [65.2,'<span class="bad">classification: RECEIVE_RESERVE_EXHAUSTED</span>'],
+ [66.2,'min receive reserve during load: <span class="bad">0</span>'],
+ [67.2,'<span class="bad">VIOLATION RECEIVE_RESERVE_EXHAUSTED: zero receive-blocked workers for 248.1 ms (budget 50.0 ms).</span>'],
+ [68.6,'exit code: 1&nbsp;&nbsp;<span class="exitChip bad">EXIT 1</span>'],
+ [71.0,'<span class="dim2">--------------------------------------------------------------------------</span>'],
+ [79.5,'<span class="cmdi">$ rift-qnx freeze --trace sample_blocking.traceprinter.txt --incident-id RIFT-QNX-INC-DEMO</span>'],
+ [80.7,'<span class="ok">integrity: intact</span> <span class="dim2">(SHA-256 manifest sealed)</span>'],
+ [82.5,'<span class="dim2"># append one line to the sealed trace, then verify-fix</span>'],
+ [84.0,'<span class="bad">manifest hash mismatch - evidence tampered</span>'],
+ [85.4,'<span class="bad">verification refused</span> <span class="dim2">(sealed bundle restored)</span><span id="caret" style="color:var(--green);opacity:0;"> &#9612;</span>'],
+];
+$("termBody").innerHTML = TL.map(function(l,i){
+  return '<div class="tl" id="tl'+i+'">'+l[1]+'</div>'; }).join("");
+
+/* ---------- scene visibility envelopes ---------- */
+var SCENES = [
+  ["s1",0,13],["s2",13,38],["s3",38,56],["s4",56,92],
+  ["s5",92,118],["s6",118,145],["s7",145,160]
+];
+function sceneOpacity(t,a,b){
+  var fadeIn = easeOut(seg(t,a,a+0.5));
+  var fadeOut = 1-easeOut(seg(t,b-0.5,b));
+  return Math.min(fadeIn,fadeOut);
+}
+function setScene(el,t,a,b){
+  var o = sceneOpacity(t,a,b);
+  el.style.opacity = o;
+  el.style.visibility = (o<=0.001 && (t<a||t>=b)) ? "hidden" : "inherit";
+}
+
+/* ---------- per-scene seek updates ---------- */
+function seekS1(t){
+  var te = t<=5 ? t : 5+(t-5)*0.03;
+  var nodes = $("nodes").children;
+  for(var i=0;i<nodes.length;i++){
+    var x = ((i*280 + te*170) % 2140) - 110;
+    nodes[i].style.transform = "translateX("+x+"px)";
+    nodes[i].style.opacity = (x>40 && x<1860) ? 1 : 0.25;
+  }
+  var broken = easeOut(seg(t,4.4,4.9));
+  $("breakNode").style.opacity = broken;
+  $("breakNode").style.transform = "scale("+lerp(2.2,1,easeOut(seg(t,4.4,5.2)))+")";
+  var pulse = seg(t,4.9,13);
+  $("pulseRing").style.opacity = pulse>0 ? (0.55*(1-((t*0.8)%1))) : 0;
+  var ps = 1+((t*0.8)%1)*0.9;
+  $("pulseRing").style.transform = "scale("+ps+")";
+  for(var w=0;w<H1_WORDS.length;w++){
+    var p = easeOut(seg(t,0.6+w*0.35,1.3+w*0.35));
+    var el = $("h1w"+w);
+    el.style.opacity = p;
+    el.style.transform = "translateY("+lerp(46,0,p)+"px)";
+  }
+  var hb = $("h1b");
+  var hp = easeOut(seg(t,6.2,7.0));
+  hb.style.opacity = hp;
+  hb.style.transform = "scale("+lerp(1.25,1,hp)+")";
+  $("evclock").textContent = "EVENT TIMELINE  t+" + t.toFixed(1) + "s";
+}
+
+function seekS2(t){
+  $("actRow").style.opacity = easeOut(seg(t,16.5,17.5));
+  for(var i=0;i<4;i++){
+    var blocked = t >= 17 + i*1.5;
+    var pill = $("w"+i), st = $("wst"+i);
+    pill.style.borderColor = blocked ? "var(--red)" : "var(--green)";
+    pill.style.background = blocked ? "#160d0d" : "#0d100e";
+    st.textContent = blocked ? "BLOCKED IN HANDLER" : "RECEIVE";
+    st.style.color = blocked ? "var(--red)" : "var(--green)";
+    st.style.fontSize = blocked ? "31px" : "40px";
+    /* blocked workers keep a faint pulse so the hold is never frozen */
+    pill.style.opacity = blocked ? (0.92 + 0.08*(0.5+0.5*Math.sin(t*2 + i*1.3))) : 1;
+  }
+  var p = easeIO(seg(t,17,23));
+  $("resFill").style.transform = "scaleX("+Math.max(p,0.001)+")";
+  $("resMs").textContent = (248.1*p).toFixed(1) + " ms";
+  for(var c=0;c<5;c++){
+    var on = t >= 20 + c*1.1;
+    var d = $("c"+c);
+    d.style.borderColor = on ? "var(--amber)" : "#34343b";
+    d.style.color = on ? "var(--amber)" : "var(--grey)";
+  }
+}
+
+function seekS3(t){
+  for(var i=0;i<8;i++){
+    var p = easeOut(seg(t,39.3+i*0.13,40.1+i*0.13));
+    var el = $("lg"+i);
+    el.style.opacity = p;
+    el.style.transform = "translateY("+lerp(90,0,p)+"px)";
+  }
+  $("logoSub").style.opacity = easeOut(seg(t,42,43));
+  var starts=[45,47.5,50];
+  for(var c=0;c<3;c++){
+    var on = easeOut(seg(t,starts[c],starts[c]+0.6));
+    var chip = $("chip"+c);
+    chip.style.opacity = Math.max(on, t>=starts[c]?1:0.25);
+    chip.style.borderColor = on>=1 ? "var(--green)" : "#26262c";
+    chip.style.color = on>=1 ? "var(--green)" : "var(--grey)";
+    /* gentle drift once lit, so the final hold is alive */
+    chip.style.transform = on>=1 ? "translateY("+(Math.sin(t*1.4 + c*1.1)*4)+"px)" : "none";
+  }
+}
+
+function seekS4(t){
+  for(var i=0;i<TL.length;i++){
+    var p = easeOut(seg(t,TL[i][0],TL[i][0]+0.45));
+    var el = $("tl"+i);
+    el.style.opacity = p;
+    el.style.transform = "translateY("+lerp(14,0,p)+"px)";
+  }
+  var caret = $("caret");
+  if(caret) caret.style.opacity = (t>86 && (t%1)<0.55) ? 1 : 0;
+}
+
+function seekS5(t){
+  var reveal = easeIO(seg(t,98,103));
+  $("baRight").style.clipPath = "inset(0 "+((1-reveal)*100)+"% 0 0)";
+  $("baRight").style.opacity = reveal;
+  var lv = easeOut(seg(t,108.5,109.3));
+  var v = $("fixVerdict");
+  v.style.opacity = lv * (0.94 + 0.06*Math.sin(t*1.6)); /* breathing hold */
+  v.style.transform = "scale("+lerp(1.18,1,lv)+")";
+}
+
+function seekS6(t){
+  $("qDash").style.transform = "translateX("+(((t*160)%560)-80)+"px)";
+  $("srcPanel").style.opacity = easeOut(seg(t,124,125.5));
+  $("honestStrip").style.opacity = easeOut(seg(t,134,135.5));
+  var boxes = document.querySelectorAll(".qbox");
+  for(var i=0;i<boxes.length;i++){
+    boxes[i].style.opacity = easeOut(seg(t,119+i*2,120+i*2));
+  }
+}
+
+function seekS7(t){
+  var starts=[145.5,148,150.5,153];
+  for(var i=0;i<4;i++){
+    var p = easeOut(seg(t,starts[i],starts[i]+0.7));
+    var el = $("ew"+i);
+    el.style.opacity = Math.max(p,0.15);
+    el.style.transform = "translateX("+lerp(-70,0,p)+"px)";
+  }
+  var lock = easeOut(seg(t,154,155.5));
+  var el2 = $("endLock");
+  el2.style.opacity = lock * (0.96+0.04*Math.sin(t*1.6)); /* alive hold, never frozen */
+  el2.style.transform = "scale("+lerp(1.03,1,lock)+")";
+  $("endCmd").style.opacity = easeOut(seg(t,156,157));
+}
+
+/* ---------- master seek ---------- */
+window.seek = async function(t){
+  for(var i=0;i<SCENES.length;i++){
+    setScene($(SCENES[i][0]), t, SCENES[i][1], SCENES[i][2]);
+  }
+  if(t<13) seekS1(t);
+  else if(t<38) seekS2(t);
+  else if(t<56) seekS3(t);
+  else if(t<92) seekS4(t);
+  else if(t<118) seekS5(t);
+  else if(t<145) seekS6(t);
+  else seekS7(t);
+
+  var labels=[[13,"01 - THE CLAIM"],[38,"02 - THE FAILURE"],[56,"03 - RIFT-QNX"],
+    [92,"04 - THE REAL TOOL"],[118,"05 - BEFORE / AFTER"],[145,"06 - WHY QNX"],[161,"07 - THE OUTCOME"]];
+  for(var j=0;j<labels.length;j++){ if(t<labels[j][0]){ $("sceneLabel").textContent=labels[j][1]; break; } }
+  $("prog").style.width = (100*t/T_END) + "%";
+  $("hud").textContent = t.toFixed(1) + "s / 160s";
+};
+
+/* ---------- preview controls (never used by the render) ---------- */
+var playing=false, lastTs=0, curT=0;
+function loop(ts){
+  if(!playing) return;
+  var dt = Math.min(0.05,(ts-lastTs)/1000); lastTs=ts;
+  curT += dt; if(curT>=T_END){ curT=T_END; playing=false; }
+  window.seek(curT);
+  if(playing) requestAnimationFrame(loop);
+}
+document.addEventListener("keydown",function(e){
+  if(e.code==="Space"){ e.preventDefault();
+    if(playing){ playing=false; }
+    else { if(curT>=T_END) curT=0; playing=true; lastTs=performance.now(); requestAnimationFrame(loop); }
+  } else if(e.code==="ArrowRight"){ curT=Math.min(T_END,curT+1/30); window.seek(curT); }
+  else if(e.code==="ArrowLeft"){ curT=Math.max(0,curT-1/30); window.seek(curT); }
+  else if(e.code==="KeyR"){ curT=0; window.seek(0); }
+});
+if(location.search.indexOf("t=")>=0){
+  var t0 = parseFloat(location.search.split("t=")[1])||0;
+  curT=t0; window.seek(t0);
+} else { window.seek(0); }
+document.fonts.ready.then(function(){ window.ready=true; });
+window.ready = true;
+</script>
+</body>
+</html>

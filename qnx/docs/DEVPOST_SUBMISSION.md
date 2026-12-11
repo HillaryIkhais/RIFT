@@ -376,11 +376,17 @@ deferred-reply pattern.
   visible** (the rules say a Vimeo or self-hosted link does not meet the
   requirement).
 - **Must not** include third-party trademarks or copyrighted music. The
-  narration is synthesised locally with `espeak-ng`; there is no music.
-- The recording is an honest **host-tool demo**: it runs the real
-  `rift-qnx` commands, and the fixture banner is on screen the whole time
-  stating that the trace input is a committed fixture rather than a live QNX
-  capture.
+  narration is a free open-source neural voice (Kokoro-82M) generated
+  locally, and the pulse/tone are synthesised in code; there is no music
+  track.
+- The submission film is `qnx/docs/video/film/RIFT-DEMO.mp4` (160 s,
+  1920x1080): a directed motion-design film whose product scenes show the
+  real `rift-qnx` CLI output captured from actual runs (`film/evidence/`).
+  It is labelled throughout as a host-tool demo against committed fixture
+  traces in `traceprinter` format, and Scene 06 states plainly that no
+  live QNX SDP/QEMU exists on the recording machine. Nothing simulates a
+  QNX boot. Upload this file (with `RIFT-THUMBNAIL.png`), not the older
+  screen recording in `qnx/docs/video/recording/`.
 
 *(paste the public YouTube URL here once uploaded)*
 

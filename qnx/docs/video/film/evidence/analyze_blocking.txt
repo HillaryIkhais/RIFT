@@ -1,0 +1,11 @@
+rift-qnx analyze qnx/tests/fixtures/sample_blocking.traceprinter.txt
+  identity: target_pid=100 workers=[101, 102, 103, 104] clients=[201, 202, 203, 204, 205] (source: trace)
+  classification: RECEIVE_RESERVE_EXHAUSTED
+  min receive reserve during load: 0
+  VIOLATION RECEIVE_RESERVE_EXHAUSTED: Resource manager had zero receive-blocked workers for 248.1 ms during active request interval (budget 50.0 ms).
+  VIOLATION CLIENT_SEND_BLOCKING: 1 client thread(s) were SEND-blocked for up to 246.4 ms (budget 50.0 ms) during the active request interval.
+  VIOLATION POOL_MAX_EXHAUSTED: All 4 pool worker(s) were busy while requests remained outstanding.
+  VIOLATION HANDLER_BLOCKING: Worker(s) [101, 102, 103, 104] spent up to 250.0 ms blocked inside the handler, consistent with a blocking handler.
+  VIOLATION RESPONSE_BUDGET_BREACH: Client completion latency 496.4 ms exceeds budget 100.0 ms for 5 request(s).
+  note: resource-manager main thread (tid == pid) excluded from the receive-reserve accounting
+  exit code: 1

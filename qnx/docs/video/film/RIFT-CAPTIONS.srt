@@ -1,0 +1,56 @@
+1
+00:00:01,000 --> 00:00:06,525
+Your software says the bug is fixed. Great. But how
+would you actually know?
+
+2
+00:00:14,000 --> 00:00:28,750
+Here's the nightmare. A busy QNX system freezes.
+Work piles up. Clients wait. Then the moment passes,
+everything restarts, and nobody can ever reproduce
+it again. So was it fixed? Nobody knows.
+
+3
+00:00:39,000 --> 00:00:53,300
+That's the hole RIFT-QNX fills. It catches the
+failure as it happened, locks the evidence away
+untouched, then tests your fix under the exact same
+conditions. Not a new test. The original failure.
+
+4
+00:00:57,000 --> 00:01:15,800
+Watch it work. First, it tells you the truth about
+this machine. No QNX toolkit here, and it won't
+pretend otherwise. Then it opens the failing trace.
+Zero workers ready. Two hundred and forty eight
+milliseconds stuck. Exit one. The failure,
+reproduced on demand.
+
+5
+00:01:19,000 --> 00:01:26,050
+And the evidence is sealed. Touch one byte, and the
+next check refuses to run. No quiet edits.
+
+6
+00:01:33,000 --> 00:01:48,475
+Now the fix. The worker stops holding everything up
+and replies when the work is done. Same load. Same
+rules. Reserve never hits zero again. And crucially,
+it's checked against the original failure, not some
+easier rerun.
+
+7
+00:01:59,000 --> 00:02:16,150
+And this runs against real QNX software, built for
+the real QNX resource manager. When there's no live
+QNX machine to replay on, it says so and stops,
+instead of inventing a pass. That's the whole point.
+Proof, not promises.
+
+8
+00:02:26,000 --> 00:02:37,425
+A fix isn't proven because someone says it worked.
+It's proven when the failure is tested again, and
+fails to happen. RIFT-QNX. Make remediation
+testable.
+

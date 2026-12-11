@@ -1,0 +1,11 @@
+rift-qnx doctor
+  Python: 3.14.7
+  Store: /Users/ikhaisoshuare/AI BUILDERS/.rift_store/qnx
+  qcc (QNX compiler):                not on PATH
+  qnxrun (QNX remote execution):     not on PATH
+  traceprinter (QNX trace reader):   not on PATH
+  qemu-system-x86_64:                not on PATH
+  make:                              /usr/bin/make
+  ssh:                               /usr/bin/ssh
+  Host analysis (parse/detect/verify): available
+  NOTE: capture/run/replay/verify-fix need a QNX SDP 8.0 development host or an ssh-reachable QNX target.

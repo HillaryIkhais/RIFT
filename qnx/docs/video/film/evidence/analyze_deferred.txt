@@ -1,0 +1,6 @@
+rift-qnx analyze qnx/tests/fixtures/sample_deferred.traceprinter.txt
+  identity: target_pid=100 workers=[101, 102, 103, 104, 105] clients=[201, 202, 203, 204] (source: trace)
+  classification: PASS
+  min receive reserve during load: 3
+  note: resource-manager main thread (tid == pid) excluded from the receive-reserve accounting
+  exit code: 0
