@@ -22,6 +22,7 @@ SUITES = [
     ("receive-reserve contract", os.path.join(HERE, "test_receive_reserve.py")),
     ("CLI contract", os.path.join(HERE, "test_cli.py")),
     ("capture pipeline", os.path.join(HERE, "test_pipeline.py")),
+    ("QEMU replay transport", os.path.join(HERE, "test_qemu_replay.py")),
 ]
 
 

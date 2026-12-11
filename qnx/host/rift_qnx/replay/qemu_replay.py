@@ -16,9 +16,22 @@ scheduling does not guarantee an identical instruction interleaving. What the
 replay reproduces is the *failure class and the measured invariant*, which is
 what the receive-reserve contract is defined over.
 
-Every step reports what it actually did. If QEMU, the image, the binaries or
-the guest are missing, the replay fails with an explicit reason and a
-non-zero exit status — it never returns a fabricated "reproduced".
+Honesty of the replay state
+---------------------------
+The result tracks three separate facts, so that a reachable guest can never be
+mistaken for a completed replay:
+
+  ``guest_reachable``    the guest's forwarded ssh port accepted a connection
+  ``workload_executed``  the capture script ran successfully *inside* the guest
+  ``evidence_retrieved`` the trace artifacts came back from the guest
+
+``replayed`` is true only when the workload ran **and** the evidence was
+retrieved. Every step reports what it actually did; a failure produces an
+explicit reason and a non-zero status, never a fabricated "reproduced".
+
+Note: this transport has never been executed against a real QEMU guest in
+this repository — the development machine has neither QEMU nor a QNX 8.0
+image. It is written against the documented QEMU and QNX 8.0 command lines.
 """
 from __future__ import annotations
 
@@ -36,6 +49,14 @@ from ..capture.trace_capture import CaptureEnvironmentError, SshTransport
 DEFAULT_SSH_PORT = 2222
 DEFAULT_GUEST_WORKDIR = "/tmp/rift_qnx"
 
+# The emulated NIC must be attached to the host network backend with the
+# `netdev` property. QEMU's virtio-net-pci device has no `netid` property:
+# passing one makes QEMU abort with "Parameter 'netid' is unknown" before the
+# guest is ever booted. The same property is used by
+# qnx/target/scripts/run_qemu.sh.
+NETDEV_ID = "net0"
+VIRTIO_NET_DEVICE = "virtio-net-pci"
+
 
 @dataclass
 class QemuReplayResult:
@@ -43,6 +64,9 @@ class QemuReplayResult:
 
     replayed: bool = False
     ok: bool = False
+    guest_reachable: bool = False
+    workload_executed: bool = False
+    evidence_retrieved: bool = False
     error: Optional[str] = None
     boot_log: str = ""
     trace_kev_path: Optional[str] = None
@@ -55,6 +79,9 @@ class QemuReplayResult:
         return {
             "replayed": self.replayed,
             "ok": self.ok,
+            "guest_reachable": self.guest_reachable,
+            "workload_executed": self.workload_executed,
+            "evidence_retrieved": self.evidence_retrieved,
             "error": self.error,
             "trace_kev_path": self.trace_kev_path,
             "trace_text_path": self.trace_text_path,
@@ -138,17 +165,24 @@ class QemuReplay:
         if problems:
             raise CaptureEnvironmentError("; ".join(problems))
 
-    # ---- QEMU ---------------------------------------------------------
+    # ---- QEMU command line --------------------------------------------
     def build_command(self, extra: Optional[List[str]] = None) -> List[str]:
+        """Build the QEMU command line for the QNX 8.0 guest.
+
+        The virtio NIC is attached to the host network backend with the
+        ``netdev`` property — the documented QEMU spelling. The guest's sshd
+        is forwarded to ``ssh_port`` on the host so the workload can be driven
+        and the trace retrieved from inside the guest.
+        """
         cmd = [self.qemu_binary]
         cmd.extend(self.qemu_args)
         if self.qnx_image:
             cmd += ["-drive", f"file={self.qnx_image},format=raw,if=virtio"]
-        # Forward the guest's sshd so the host can drive the workload and
-        # retrieve the trace from inside the guest.
         cmd += [
-            "-netdev", f"user,id=net0,hostfwd=tcp::{self.ssh_port}-:22",
-            "-device", "virtio-net-pci,netid=net0",
+            "-netdev",
+            f"user,id={NETDEV_ID},hostfwd=tcp::{self.ssh_port}-:22",
+            "-device",
+            f"{VIRTIO_NET_DEVICE},netdev={NETDEV_ID}",
         ]
         cmd.extend(extra or [])
         return cmd
@@ -170,12 +204,17 @@ class QemuReplay:
         while time.time() < deadline:
             if self._proc is not None and self._proc.poll() is not None:
                 return False
-            try:
-                with socket.create_connection(("127.0.0.1", self.ssh_port), timeout=2):
-                    return True
-            except OSError:
-                time.sleep(2)
+            if self._port_open():
+                return True
+            time.sleep(2)
         return False
+
+    def _port_open(self) -> bool:
+        try:
+            with socket.create_connection(("127.0.0.1", self.ssh_port), timeout=2):
+                return True
+        except OSError:
+            return False
 
     def stop(self) -> None:
         """Terminate the guest."""
@@ -192,41 +231,14 @@ class QemuReplay:
             pass
         self._proc = None
 
-    # ---- replay -------------------------------------------------------
-    def replay_workload(
-        self,
-        scenario: Dict[str, Any],
-        out_dir: str,
-        timeout_s: int = 600,
-    ) -> QemuReplayResult:
-        """Boot the guest, run the workload there, and retrieve the trace."""
-        result = QemuReplayResult()
-        self.check_environment()
+    # ---- seams (overridden by the tests) ------------------------------
+    def _spawn_qemu(self) -> Any:
+        """Start QEMU. Overridden by the tests."""
+        return self.boot()
 
-        os.makedirs(out_dir, exist_ok=True)
-        pool = dict(scenario.get("pool_configuration") or {})
-        workload = dict(scenario.get("workload") or {})
-        rm_cfg = dict(scenario.get("resource_manager") or {})
-        mode = rm_cfg.get("mode", "blocking")
-
-        # ---- boot ------------------------------------------------------
-        self.boot()
-        result.steps.append({"step": "boot", "detail": " ".join(
-            self.build_command(["-no-reboot"]))})
-        if not self.wait_for_guest():
-            result.error = (
-                f"the QNX guest did not become reachable on 127.0.0.1:"
-                f"{self.ssh_port} within {self.boot_timeout_s}s"
-            )
-            result.steps.append({"step": "wait_for_guest", "status": "failed",
-                                 "detail": result.error})
-            self.stop()
-            return result
-        result.steps.append({"step": "wait_for_guest", "status": "ok",
-                             "detail": f"ssh reachable on port {self.ssh_port}"})
-        result.replayed = True
-
-        transport = SshTransport(
+    def _create_transport(self) -> Any:
+        """Build the transport used to drive the guest. Overridden by the tests."""
+        return SshTransport(
             host="127.0.0.1",
             user=self.ssh_user,
             port=self.ssh_port,
@@ -237,19 +249,68 @@ class QemuReplay:
             ],
         )
 
+    # ---- replay -------------------------------------------------------
+    def replay_workload(
+        self,
+        scenario: Dict[str, Any],
+        out_dir: str,
+        timeout_s: int = 600,
+    ) -> QemuReplayResult:
+        """Boot the guest, run the workload inside it, and retrieve the trace."""
+        result = QemuReplayResult()
+        self.check_environment()
+
+        os.makedirs(out_dir, exist_ok=True)
+        pool = dict(scenario.get("pool_configuration") or {})
+        workload = dict(scenario.get("workload") or {})
+        rm_cfg = dict(scenario.get("resource_manager") or {})
+        mode = rm_cfg.get("mode", "blocking")
+
+        # ---- boot ------------------------------------------------------
+        self._spawn_qemu()
+        result.steps.append({
+            "step": "boot",
+            "detail": " ".join(self.build_command(["-no-reboot"])),
+        })
+
+        if not self.wait_for_guest():
+            result.error = (
+                f"the QNX guest did not become reachable on 127.0.0.1:"
+                f"{self.ssh_port} within {self.boot_timeout_s}s"
+            )
+            result.steps.append({"step": "wait_for_guest", "status": "failed",
+                                 "detail": result.error})
+            self.stop()
+            return result
+        result.guest_reachable = True
+        result.steps.append({"step": "wait_for_guest", "status": "ok",
+                             "detail": f"ssh reachable on port {self.ssh_port}"})
+
+        transport = self._create_transport()
+
         try:
             # ---- push the script and binaries onto the guest ----------
             mkdir = transport.exec(["mkdir", "-p", self.guest_workdir])
-            result.steps.append({"step": "mkdir", "status": "ok" if mkdir.ok else "failed",
+            result.steps.append({"step": "mkdir",
+                                 "status": "ok" if mkdir.ok else "failed",
                                  "detail": mkdir.stderr.strip()[:200]})
+            if not mkdir.ok:
+                result.error = (
+                    f"could not prepare {self.guest_workdir} on the guest: "
+                    f"{mkdir.stderr.strip()[:200]}"
+                )
+                return result
 
             script_name = os.path.basename(self.script_path)
             remote_script = f"{self.guest_workdir}/{script_name}"
             push = transport.push(self.script_path, remote_script)
-            result.steps.append({"step": "push_script", "status": "ok" if push.ok else "failed",
+            result.steps.append({"step": "push_script",
+                                 "status": "ok" if push.ok else "failed",
                                  "detail": remote_script})
             if not push.ok:
-                result.error = f"could not push the capture script: {push.stderr.strip()[:200]}"
+                result.error = (
+                    f"could not push the capture script: {push.stderr.strip()[:200]}"
+                )
                 return result
 
             for binary in (self.rm_binary, self.workload_binary, self.client_binary):
@@ -258,7 +319,8 @@ class QemuReplay:
                 remote = f"{self.guest_workdir}/{os.path.basename(binary)}"
                 pushed = transport.push(binary, remote)
                 result.steps.append({
-                    "step": "push_binary", "status": "ok" if pushed.ok else "failed",
+                    "step": "push_binary",
+                    "status": "ok" if pushed.ok else "failed",
                     "detail": remote,
                 })
                 if not pushed.ok:
@@ -285,7 +347,8 @@ class QemuReplay:
             ]
             run = transport.run_script(remote_script, args, timeout_s=timeout_s)
             result.steps.append({
-                "step": "run_workload", "status": "ok" if run.ok else "failed",
+                "step": "run_workload",
+                "status": "ok" if run.ok else "failed",
                 "detail": (run.stdout or run.stderr).strip()[-400:],
             })
             if not run.ok:
@@ -294,6 +357,7 @@ class QemuReplay:
                     f"(exit {run.exit_code}): {(run.stderr or '').strip()[:300]}"
                 )
                 return result
+            result.workload_executed = True
 
             # ---- retrieve the evidence from the guest ------------------
             artifacts = {
@@ -307,7 +371,8 @@ class QemuReplay:
                 local = os.path.join(out_dir, local_name)
                 fetched = transport.fetch(remote, local, timeout_s=timeout_s)
                 ok = fetched.ok and os.path.exists(local)
-                result.steps.append({"step": "fetch_" + key, "status": "ok" if ok else "failed",
+                result.steps.append({"step": "fetch_" + key,
+                                     "status": "ok" if ok else "failed",
                                      "detail": remote})
                 if ok:
                     setattr(result, attr, local)
@@ -322,7 +387,11 @@ class QemuReplay:
         finally:
             self.stop()
 
-        result.ok = bool(result.trace_text_path) and not result.error
+        # A replay only counts once the workload ran *and* the evidence came
+        # back. A reachable port on its own is not a replay.
+        result.evidence_retrieved = bool(result.trace_text_path)
+        result.replayed = result.workload_executed and result.evidence_retrieved
+        result.ok = result.replayed and not result.error
         return result
 
 
