@@ -19,7 +19,7 @@ out ready to paste. The rules are quoted where a specific phrase matters.
 | Project tagline | **Don't just inspect the trace. Reproduce the stall. Prove the fix.** |
 | Category | **Developer Tooling & Host Tools** |
 | URL to your code repository | **https://github.com/HillaryIkhais/RIFT/tree/qnx/resource-manager-assurance** |
-| Demonstration video | *(public YouTube link — see "Video" below)* |
+| Demonstration video | https://youtu.be/CIahzNMIFb8 |
 | License | **MIT** — the `LICENSE` file is at the repository root and is detected by GitHub |
 | Built with | QNX 8.0, QNX SDP 8.0, `qcc -Vgcc_ntox86_64`, Python 3.10+, POSIX threads, QEMU, `tracelogger`, `traceprinter`, `pidinfo` |
 | Submitter type | Individual |
@@ -388,7 +388,7 @@ deferred-reply pattern.
   QNX boot. Upload this file (with `RIFT-THUMBNAIL.png`), not the older
   screen recording in `qnx/docs/video/recording/`.
 
-*(paste the public YouTube URL here once uploaded)*
+**Uploaded:** https://youtu.be/CIahzNMIFb8 (public, 160 s)
 
 ---
 

@@ -18,6 +18,8 @@ CAPTURE → FREEZE → REPRODUCE → DIAGNOSE → FIX → VERIFY → RESOLVE
 verdict path: every pass or fail is produced by a command, and every command
 is re-runnable by a judge.
 
+**Watch the 2:40 demo film:** https://youtu.be/CIahzNMIFb8
+
 ---
 
 ## 1. The embedded problem
