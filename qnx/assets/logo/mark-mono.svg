@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="RIFT-QNX mark">
+  <title>RIFT-QNX</title>
+  <!-- Single-colour variant: set color via CSS/currentColor context.
+       The fracture still reads through the gap and the offset arc. -->
+  <circle cx="118" cy="118" r="80" fill="none" stroke="currentColor" stroke-width="26"
+          stroke-dasharray="231.2 271.5" transform="rotate(-128 118 118)"/>
+  <g transform="translate(-13 -11)">
+    <circle cx="118" cy="118" r="80" fill="none" stroke="currentColor" stroke-width="26"
+            stroke-dasharray="222.9 279.8" transform="rotate(60 118 118)"/>
+  </g>
+  <line x1="156" y1="156" x2="206" y2="206" stroke="currentColor" stroke-width="26"/>
+</svg>

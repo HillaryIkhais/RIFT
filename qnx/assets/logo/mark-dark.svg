@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="RIFT-QNX mark">
+  <title>RIFT-QNX</title>
+  <!-- The cracked Q: a ring (the receive pool) torn along an offset fault,
+       with the Q tail in signal red escaping through the break. -->
+  <!-- major arc: from the fault (NW) clockwise through north/east to the tail gap -->
+  <circle cx="118" cy="118" r="80" fill="none" stroke="#f5f5f2" stroke-width="26"
+          stroke-dasharray="231.2 271.5" transform="rotate(-128 118 118)"/>
+  <!-- minor arc: from the tail gap clockwise through south/west back to the fault,
+       displaced up-left so the break opens along the fault instead of closing -->
+  <g transform="translate(-13 -11)">
+    <circle cx="118" cy="118" r="80" fill="none" stroke="#9a9fa8" stroke-width="26"
+            stroke-dasharray="222.9 279.8" transform="rotate(60 118 118)"/>
+  </g>
+  <!-- the Q tail: the worker that escaped through the break -->
+  <line x1="156" y1="156" x2="206" y2="206" stroke="#ff453a" stroke-width="26"/>
+</svg>

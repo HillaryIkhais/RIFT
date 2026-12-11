@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/mark-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/logo/mark-light.svg">
+  <img alt="RIFT-QNX logo: a Q torn along a fault, its tail escaping in red" src="assets/logo/mark-dark.svg" width="88">
+</picture>
+
 # RIFT-QNX — QNX 8.0 Resource Manager Incident Replay & Assurance
 
 **When technology fails, make the failure reproducible.**
