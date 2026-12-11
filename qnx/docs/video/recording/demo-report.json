@@ -1,0 +1,345 @@
+{
+  "config": "demo.json",
+  "mode": "record",
+  "assertions": [
+    {
+      "scene": 0,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 1006,
+      "assertMs": 25,
+      "holdMs": 11387
+    },
+    {
+      "scene": 1,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 858,
+      "assertMs": 8,
+      "holdMs": 8691
+    },
+    {
+      "scene": 2,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 731,
+      "assertMs": 16,
+      "holdMs": 6704
+    },
+    {
+      "scene": 3,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 702,
+      "assertMs": 5,
+      "holdMs": 11332
+    },
+    {
+      "scene": 4,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 721,
+      "assertMs": 14,
+      "holdMs": 8263
+    },
+    {
+      "scene": 5,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 719,
+      "assertMs": 14,
+      "holdMs": 8416
+    },
+    {
+      "scene": 6,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 936,
+      "assertMs": 25,
+      "holdMs": 10315
+    },
+    {
+      "scene": 7,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 738,
+      "assertMs": 206,
+      "holdMs": 5995
+    },
+    {
+      "scene": 8,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 4039,
+      "assertMs": 4,
+      "holdMs": 8630
+    },
+    {
+      "scene": 9,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 1648,
+      "assertMs": 2299,
+      "holdMs": 6641
+    },
+    {
+      "scene": 10,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 727,
+      "assertMs": 23,
+      "holdMs": 10989
+    },
+    {
+      "scene": 11,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 738,
+      "assertMs": 13,
+      "holdMs": 9112
+    },
+    {
+      "scene": 12,
+      "passed": true,
+      "failures": [],
+      "stepsMs": 958,
+      "assertMs": 28,
+      "holdMs": 6782
+    }
+  ],
+  "startedAt": "2026-12-11T14:53:32.715Z",
+  "stepTimings": [
+    {
+      "scene": 0,
+      "action": "navigate",
+      "ms": 103
+    },
+    {
+      "scene": 0,
+      "action": "wait",
+      "ms": 903
+    },
+    {
+      "scene": 1,
+      "action": "navigate",
+      "ms": 63
+    },
+    {
+      "scene": 1,
+      "action": "click",
+      "ms": 82
+    },
+    {
+      "scene": 1,
+      "action": "fill",
+      "ms": 6
+    },
+    {
+      "scene": 1,
+      "action": "press",
+      "ms": 5
+    },
+    {
+      "scene": 1,
+      "action": "wait",
+      "ms": 702
+    },
+    {
+      "scene": 2,
+      "action": "click",
+      "ms": 25
+    },
+    {
+      "scene": 2,
+      "action": "fill",
+      "ms": 3
+    },
+    {
+      "scene": 2,
+      "action": "press",
+      "ms": 1
+    },
+    {
+      "scene": 2,
+      "action": "wait",
+      "ms": 702
+    },
+    {
+      "scene": 3,
+      "action": "wait",
+      "ms": 702
+    },
+    {
+      "scene": 4,
+      "action": "click",
+      "ms": 15
+    },
+    {
+      "scene": 4,
+      "action": "fill",
+      "ms": 3
+    },
+    {
+      "scene": 4,
+      "action": "press",
+      "ms": 2
+    },
+    {
+      "scene": 4,
+      "action": "wait",
+      "ms": 701
+    },
+    {
+      "scene": 5,
+      "action": "click",
+      "ms": 13
+    },
+    {
+      "scene": 5,
+      "action": "fill",
+      "ms": 3
+    },
+    {
+      "scene": 5,
+      "action": "press",
+      "ms": 2
+    },
+    {
+      "scene": 5,
+      "action": "wait",
+      "ms": 701
+    },
+    {
+      "scene": 6,
+      "action": "click",
+      "ms": 143
+    },
+    {
+      "scene": 6,
+      "action": "fill",
+      "ms": 14
+    },
+    {
+      "scene": 6,
+      "action": "press",
+      "ms": 63
+    },
+    {
+      "scene": 6,
+      "action": "wait",
+      "ms": 716
+    },
+    {
+      "scene": 7,
+      "action": "click",
+      "ms": 24
+    },
+    {
+      "scene": 7,
+      "action": "fill",
+      "ms": 3
+    },
+    {
+      "scene": 7,
+      "action": "press",
+      "ms": 4
+    },
+    {
+      "scene": 7,
+      "action": "wait",
+      "ms": 707
+    },
+    {
+      "scene": 8,
+      "action": "click",
+      "ms": 137
+    },
+    {
+      "scene": 8,
+      "action": "type",
+      "ms": 3182
+    },
+    {
+      "scene": 8,
+      "action": "press",
+      "ms": 17
+    },
+    {
+      "scene": 8,
+      "action": "wait",
+      "ms": 703
+    },
+    {
+      "scene": 9,
+      "action": "click",
+      "ms": 46
+    },
+    {
+      "scene": 9,
+      "action": "type",
+      "ms": 896
+    },
+    {
+      "scene": 9,
+      "action": "press",
+      "ms": 5
+    },
+    {
+      "scene": 9,
+      "action": "wait",
+      "ms": 701
+    },
+    {
+      "scene": 10,
+      "action": "click",
+      "ms": 21
+    },
+    {
+      "scene": 10,
+      "action": "fill",
+      "ms": 2
+    },
+    {
+      "scene": 10,
+      "action": "press",
+      "ms": 2
+    },
+    {
+      "scene": 10,
+      "action": "wait",
+      "ms": 702
+    },
+    {
+      "scene": 11,
+      "action": "click",
+      "ms": 30
+    },
+    {
+      "scene": 11,
+      "action": "fill",
+      "ms": 4
+    },
+    {
+      "scene": 11,
+      "action": "press",
+      "ms": 2
+    },
+    {
+      "scene": 11,
+      "action": "wait",
+      "ms": 702
+    },
+    {
+      "scene": 12,
+      "action": "navigate",
+      "ms": 56
+    },
+    {
+      "scene": 12,
+      "action": "wait",
+      "ms": 902
+    }
+  ],
+  "passed": true,
+  "durationMs": 130627
+}

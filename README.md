@@ -204,8 +204,13 @@ qnx/
     scripts/             # capture_run.sh, run_qemu.sh, qnx_docker_build.sh
   host/rift_qnx/         # Host tool — parse, detect, seal, replay, verify
   tests/                 # 91 checks, one command, no QNX needed
+  codelab/               # Hands-on QNX 8.0 codelab
   docs/PRD.md            # Build-against spec
   docs/demo.py           # The full incident loop, with live tamper detection
+  docs/AGENTS.md         # The full honesty table
+  docs/DEVPOST_SUBMISSION.md   # Every Devpost form field, written out
+  docs/QNX_HOST_SETUP.md       # How to get a genuine QNX build and trace
+  docs/video/            # The recording rig for the demo video
 ```
 
 ### Build the QNX target
@@ -241,6 +246,12 @@ The full honesty table is in [`qnx/docs/AGENTS.md`](qnx/docs/AGENTS.md); the
 build and run instructions are in [`qnx/README.md`](qnx/README.md).
 
 **Branch:** [`qnx/resource-manager-assurance`](https://github.com/HillaryIkhais/RIFT/tree/qnx/resource-manager-assurance)
+
+### More
+
+- **Codelab** — [Build a QNX 8.0 Resource Manager That Never Loses Its Receive Reserve](qnx/codelab/README.md): a hands-on tutorial that takes you from `qcc` to a live kernel trace.
+- **Devpost submission** — every form field written out in [`qnx/docs/DEVPOST_SUBMISSION.md`](qnx/docs/DEVPOST_SUBMISSION.md).
+- **Getting a genuine QNX build** — [`qnx/docs/QNX_HOST_SETUP.md`](qnx/docs/QNX_HOST_SETUP.md).
 
 ---
 

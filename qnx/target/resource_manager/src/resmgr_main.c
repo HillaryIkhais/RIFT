@@ -95,8 +95,11 @@ static int blocking_handler(resmgr_context_t *ctp, io_write_t *msg)
     const rift_request_t *req;
 
     if (nbytes < (int)sizeof(rift_request_t)) {
-        MsgReply(ctp->rcvid, EINVAL, NULL, 0);
-        return _RESMGR_NOREPLY;
+        /* Return the errno and let the resource-manager library send the
+           error reply. Passing a *positive* errno as the MsgReply() status
+           would look like a byte count to the client, and write() would
+           report a successful write of 22 bytes instead of failing. */
+        return EINVAL;
     }
     req = (const rift_request_t *)((const unsigned char *)(msg->i + 1));
 
@@ -130,8 +133,11 @@ static void *completion_worker(void *arg)
         sleep_ns(g_device_ns);
 
         /* Reply to the waiting client. The status for an _IO_WRITE reply is
-           the number of bytes written. */
-        int rc = MsgReply(pending.rcvid, (int)sizeof(rift_reply_t), NULL, 0);
+           the number of bytes written -- the same count the blocking
+           handler reports. Both modes must present an identical
+           client-facing contract, so that the only difference between them
+           is *when* the reply arrives, not what it says. */
+        int rc = MsgReply(pending.rcvid, (int)pending.nbytes, NULL, 0);
         if (rc == -1) {
             /* The client disconnected before the reply; nothing to unblock. */
             continue;
@@ -147,21 +153,23 @@ static int deferred_handler(resmgr_context_t *ctp, io_write_t *msg)
     pending_request_t pending;
 
     if (nbytes < (int)sizeof(rift_request_t)) {
-        MsgReply(ctp->rcvid, EINVAL, NULL, 0);
-        return _RESMGR_NOREPLY;
+        /* Let the library send the error reply -- see blocking_handler(). */
+        return EINVAL;
     }
     req = (const rift_request_t *)((const unsigned char *)(msg->i + 1));
 
     pending.rcvid       = ctp->rcvid;   /* 1. save the receive id */
     pending.op_id       = req->op_id;
     pending.client_seq  = req->client_seq;
+    pending.nbytes      = (uint32_t)nbytes;
     pending.received_ns = now_ns();
 
     /* 2. place the pending operation in the thread-safe queue */
     if (request_queue_push(&g_pending, &pending) != 0) {
-        /* Queue full: report backpressure instead of silently dropping. */
-        MsgReply(ctp->rcvid, EAGAIN, NULL, 0);
-        return _RESMGR_NOREPLY;
+        /* Queue full: report backpressure instead of silently dropping.
+           Return the errno so the client sees a failed write rather than a
+           successful one. */
+        return EAGAIN;
     }
 
     /* 3. return _RESMGR_NOREPLY so the worker returns to the receive pool */

@@ -30,3 +30,11 @@ qnx/target/clients/*.o
 qnx/tests/.test_request_queue
 *.kev
 *.traceprinter.txt
+
+# RIFT-QNX video recording intermediates.
+# The finished mp4, the captions and the verification report ARE committed;
+# the raw capture and the per-line speech are not.
+qnx/docs/video/recording/.source/
+qnx/docs/video/recording/narration.*.m4a
+qnx/docs/video/recording/*.webm
+qnx/docs/video/recording/.work/

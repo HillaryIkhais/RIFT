@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RIFT-QNX</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --fg: #e6edf7;
+    --dim: #8b98ae;
+    --accent: #4fd1c5;
+    --warn: #f0b429;
+    --viol: #f6ad55;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background:
+      radial-gradient(1100px 620px at 18% -8%, rgba(79,209,197,.13), transparent 60%),
+      radial-gradient(900px 520px at 92% 108%, rgba(167,139,250,.11), transparent 60%),
+      var(--bg);
+    color: var(--fg);
+    font-family: "SF Mono", "JetBrains Mono", "Menlo", "Consolas", monospace;
+    overflow: hidden;
+  }
+  #card {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    justify-content: center;
+    padding: 0 140px;
+  }
+  .eyebrow {
+    font-size: 20px; letter-spacing: .34em; color: var(--accent);
+    text-transform: uppercase; margin-bottom: 26px;
+  }
+  h1 {
+    margin: 0 0 26px 0;
+    font-size: 76px; line-height: 1.06; letter-spacing: -.02em;
+    font-weight: 700;
+  }
+  h1 .thin { color: var(--dim); font-weight: 400; }
+  .lede {
+    font-size: 29px; line-height: 1.55; color: #c3cee0;
+    max-width: 1450px; margin: 0 0 40px 0;
+  }
+  .lede b { color: var(--fg); }
+  .rule {
+    width: 120px; height: 4px; border-radius: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--viol));
+    margin: 0 0 38px 0;
+  }
+  .meta {
+    display: flex; gap: 46px; flex-wrap: wrap;
+    font-size: 20px; color: var(--dim);
+  }
+  .meta span b { color: var(--fg); font-weight: 600; }
+  .warn {
+    margin-top: 46px; padding: 16px 22px;
+    border: 1px solid rgba(240,180,41,.42);
+    border-left: 4px solid var(--warn);
+    border-radius: 8px;
+    background: rgba(240,180,41,.07);
+    color: #ffd27a; font-size: 21px; line-height: 1.5;
+    max-width: 1450px;
+  }
+  .warn b { color: #ffe6ab; }
+  .end .eyebrow { color: var(--viol); }
+  .end .rule { background: linear-gradient(90deg, var(--viol), var(--accent)); }
+</style>
+</head>
+<body>
+<div id="card">
+  <div class="eyebrow" id="eyebrow">QNX GLOBAL HACKATHON 2026</div>
+  <h1 id="title">RIFT-QNX</h1>
+  <div class="lede" id="lede"></div>
+  <div class="rule"></div>
+  <div class="meta" id="meta"></div>
+  <div class="warn" id="warn"></div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const card = params.get('card') || 'title';
+
+const CONTENT = {
+  title: {
+    eyebrow: 'QNX GLOBAL HACKATHON 2026 · DEVELOPER TOOLING & HOST TOOLS',
+    title: 'RIFT-QNX',
+    lede: 'A QNX 8.0 resource manager can freeze under load. The system restarts, the spike passes, ' +
+          'and the failure is gone — <b>unreproducible</b>, so the team can neither diagnose it nor prove ' +
+          'their fix worked.',
+    meta: [
+      ['Category', 'Developer Tooling & Host Tools'],
+      ['Target', 'QNX SDP 8.0 · x86_64 · ntox86_64'],
+      ['Branch', 'qnx/resource-manager-assurance']
+    ],
+    warn: '<b>This recording runs the host tool against a committed fixture</b> — a synthetic kernel trace in ' +
+          'the exact format QNX 8.0 <code>traceprinter -f</code> prints. It is <b>not</b> a live QNX capture: ' +
+          'no QNX SDP or QEMU exists on this machine, and the tool reports that rather than hiding it.'
+  },
+  end: {
+    eyebrow: 'THE CLAIM, AND HOW TO CHECK IT',
+    title: 'Model proposes.<br><span class="thin">RIFT decides.</span><br>Evidence verifies.',
+    lede: 'A failure is captured from the kernel trace, frozen under a SHA-256 seal, replayed on the target, ' +
+          'and a correction is verified against <b>the same workload and the same contract</b> — not against a ' +
+          'new scenario that happens to pass.',
+    meta: [
+      ['Verify', 'python3 qnx/tests/run_all.py'],
+      ['Checks', '91 · no QNX, no QEMU, no network'],
+      ['Source', 'github.com/HillaryIkhais/RIFT'],
+      ['Branch', 'qnx/resource-manager-assurance']
+    ],
+    warn: ''
+  }
+};
+
+const c = CONTENT[card] || CONTENT.title;
+document.getElementById('eyebrow').textContent = c.eyebrow;
+document.getElementById('title').innerHTML = c.title;
+document.getElementById('lede').innerHTML = c.lede;
+document.getElementById('meta').innerHTML = c.meta
+  .map(([k, v]) => `<span><b>${k}</b> &nbsp;${v}</span>`).join('');
+const warn = document.getElementById('warn');
+if (c.warn) { warn.innerHTML = c.warn; } else { warn.remove(); }
+if (card === 'end') { document.getElementById('card').classList.add('end'); }
+</script>
+</body>
+</html>

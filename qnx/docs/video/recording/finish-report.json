@@ -1,0 +1,13 @@
+{
+  "output": "/Users/ikhaisoshuare/AI BUILDERS/qnx/docs/video/recording/recording.voiceover.mp4",
+  "raw": "/Users/ikhaisoshuare/AI BUILDERS/qnx/docs/video/recording/.source/recording.webm",
+  "narration": "/Users/ikhaisoshuare/AI BUILDERS/qnx/docs/video/recording/narration.en.m4a",
+  "captions": "qnx/docs/video/recording/captions.en.ass",
+  "ffmpeg": "/tmp/rift-pydeps/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0",
+  "size": "1920x1080",
+  "zoom": 1.0,
+  "durationSec": "130.626984",
+  "width": 1920,
+  "height": 1080,
+  "verifySheet": "/Users/ikhaisoshuare/AI BUILDERS/qnx/docs/video/recording/verify-sheet.png"
+}

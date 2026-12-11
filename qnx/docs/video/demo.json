@@ -1,0 +1,397 @@
+{
+  "url": "http://127.0.0.1:8765",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "deviceScaleFactor": 1,
+  "expectTimeoutMs": 20000,
+  "scenes": [
+    {
+      "say": "A QNX resource manager can freeze under load. The system restarts, the spike passes, and the failure is gone — unreproducible. RIFT-QNX makes it reproducible.",
+      "anchor": "sceneStart",
+      "steps": [
+        {
+          "action": "navigate",
+          "url": "/card.html?card=title",
+          "waitUntil": "domcontentloaded"
+        },
+        {
+          "action": "wait",
+          "ms": 900
+        }
+      ],
+      "expect": {
+        "visible": [
+          "text=RIFT-QNX",
+          "text=FIXTURE"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 11387
+    },
+    {
+      "say": "First it checks the environment. There is no QNX SDP on this machine, and the tool says so out loud instead of pretending.",
+      "steps": [
+        {
+          "action": "navigate",
+          "url": "/",
+          "waitUntil": "domcontentloaded"
+        },
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "fill",
+          "selector": "#cmd",
+          "value": "./qnx/bin/rift-qnx doctor"
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"0\"]",
+          "#headline[data-found=\"1\"]",
+          "text=rift-qnx doctor"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 8691
+    },
+    {
+      "say": "Now the failing trace. Every number you see comes from the kernel trace itself, never from a model.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "fill",
+          "selector": "#cmd",
+          "value": "./qnx/bin/rift-qnx analyze --trace qnx/tests/fixtures/sample_blocking.traceprinter.txt --pool-maximum 4 --response-budget-ns 100000000"
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"1\"]",
+          "#headline[data-found=\"1\"]",
+          "text=sample_blocking.traceprinter.txt"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 6704
+    },
+    {
+      "say": "The verdict: zero workers in receive for two hundred and forty eight milliseconds, so clients pile up blocked in send. Exit code one means a real violation was proven.",
+      "steps": [
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "text=RECEIVE_RESERVE_EXHAUSTED",
+          "text=CLIENT_SEND_BLOCKING"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 11332
+    },
+    {
+      "say": "RIFT freezes the incident into a bundle, sealed with a SHA-256 manifest computed over the bytes on disk.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "fill",
+          "selector": "#cmd",
+          "value": "./qnx/bin/rift-qnx freeze --trace qnx/tests/fixtures/sample_blocking.traceprinter.txt --incident-id RIFT-QNX-INC-DEMO"
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"0\"]",
+          "#headline[data-found=\"1\"]",
+          "text=integrity: intact"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 8263
+    },
+    {
+      "say": "So the evidence cannot be quietly edited afterwards. I append one line to the sealed trace, and the tool refuses to verify it.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "fill",
+          "selector": "#cmd",
+          "value": "# append one line to the sealed trace, then verify-fix"
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"3\"]",
+          "#headline[data-found=\"1\"]",
+          "text=manifest hash mismatch"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 8416
+    },
+    {
+      "say": "Now the corrected resource manager. Same workload, same contract — but the worker returns to receive, because the handler replies later with a deferred message.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "fill",
+          "selector": "#cmd",
+          "value": "./qnx/bin/rift-qnx analyze --trace qnx/tests/fixtures/sample_deferred.traceprinter.txt --pool-maximum 4 --response-budget-ns 100000000"
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"0\"]",
+          "#headline[data-found=\"1\"]",
+          "text=sample_deferred.traceprinter.txt"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 10315
+    },
+    {
+      "say": "And the fix is verified against the original incident, not against some easier new scenario.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "fill",
+          "selector": "#cmd",
+          "value": "./qnx/bin/rift-qnx verify-fix --incident RIFT-QNX-INC-DEMO --candidate deferred_handler --candidate-trace qnx/tests/fixtures/sample_deferred.traceprinter.txt"
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"0\"]",
+          "#headline[data-found=\"1\"]",
+          "text=FIX_VERIFIED"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 5995
+    },
+    {
+      "say": "Replay needs a live QNX target. There is none here, so the tool returns insufficient evidence instead of inventing a result.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "type",
+          "selector": "#cmd",
+          "text": "./qnx/bin/rift-qnx replay --incident RIFT-QNX-INC-DEMO",
+          "delay": 16
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"3\"]",
+          "#headline[data-found=\"1\"]",
+          "text=INSUFFICIENT"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 8630
+    },
+    {
+      "say": "One command verifies the whole tool for a judge. Ninety one checks, no QNX required.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "type",
+          "selector": "#cmd",
+          "text": "python3 qnx/tests/run_all.py",
+          "delay": 22
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"0\"]",
+          "#headline[data-found=\"1\"]",
+          "text=run_all.py"
+        ]
+      },
+      "expectTimeoutMs": 30000,
+      "holdMs": 6641
+    },
+    {
+      "say": "And this is the actual QNX target source. The deferred handler takes the receive id, replies with the no-reply flag, and a completion worker delivers the real reply later.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "fill",
+          "selector": "#cmd",
+          "value": "grep -n '_RESMGR_NOREPLY\\|MsgReply(\\|thread_pool_start\\|resmgr_attach' qnx/target/resource_manager/src/resmgr_main.c"
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"0\"]",
+          "#headline[data-found=\"1\"]",
+          "text=_RESMGR_NOREPLY",
+          "text=thread_pool_start"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 10989
+    },
+    {
+      "say": "And this is the capture path on the target: the real tracelogger and traceprinter invocations from the QNX 8.0 Utilities Reference.",
+      "steps": [
+        {
+          "action": "click",
+          "selector": "#cmd"
+        },
+        {
+          "action": "fill",
+          "selector": "#cmd",
+          "value": "grep -n 'tracelogger -r\\|traceprinter -f\\|pidinfo -T' qnx/target/scripts/capture_run.sh"
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "expect": {
+        "visible": [
+          "#last-exit[data-exit=\"0\"]",
+          "#headline[data-found=\"1\"]",
+          "text=tracelogger -r",
+          "text=traceprinter -f"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 9112
+    },
+    {
+      "say": "Model proposes. RIFT decides. Evidence verifies. The branch link is on the submission.",
+      "anchor": "sceneStart",
+      "steps": [
+        {
+          "action": "navigate",
+          "url": "/card.html?card=end",
+          "waitUntil": "domcontentloaded"
+        },
+        {
+          "action": "wait",
+          "ms": 900
+        }
+      ],
+      "expect": {
+        "visible": [
+          "text=Evidence verifies",
+          "text=run_all.py"
+        ]
+      },
+      "expectTimeoutMs": 20000,
+      "holdMs": 6782
+    }
+  ],
+  "recipe": {
+    "zoom": 1.0,
+    "size": "1920x1080"
+  }
+}

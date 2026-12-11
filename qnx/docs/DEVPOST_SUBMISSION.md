@@ -1,0 +1,408 @@
+# Devpost Submission — RIFT-QNX
+
+Every field the QNX Global Hackathon 2026 submission form asks for, written
+out ready to paste. The rules are quoted where a specific phrase matters.
+
+- **Event**: QNX Global Hackathon 2026 — https://qnx.devpost.com/
+- **Category**: **Developer Tooling & Host Tools** (exactly one; this project
+  is a host tool that analyses and verifies software targeting QNX 8.0)
+- **Bonus prize targeted**: **Best Use of QNX-specific Technologies** ($3,500)
+- **Official deadline**: December 15, 2026 @ 2:00pm EST (8:00 PM WAT)
+
+---
+
+## Form field values
+
+| Field | Value |
+|---|---|
+| Project name | **RIFT-QNX** |
+| Project tagline | **Don't just inspect the trace. Reproduce the stall. Prove the fix.** |
+| Category | **Developer Tooling & Host Tools** |
+| URL to your code repository | **https://github.com/HillaryIkhais/RIFT/tree/qnx/resource-manager-assurance** |
+| Demonstration video | *(public YouTube link — see "Video" below)* |
+| License | **MIT** — the `LICENSE` file is at the repository root and is detected by GitHub |
+| Built with | QNX 8.0, QNX SDP 8.0, `qcc -Vgcc_ntox86_64`, Python 3.10+, POSIX threads, QEMU, `tracelogger`, `traceprinter`, `pidinfo` |
+| Submitter type | Individual |
+| New or existing project | **Existing project, significantly updated during the Submission Period** — see "Significant updates" below |
+| How the project uses or supports QNX | See "How this project uses QNX" below |
+| **Codelab URL** *(if entering the Best Codelab/Tutorial bonus)* | **https://github.com/HillaryIkhais/RIFT/blob/qnx/resource-manager-assurance/qnx/codelab/README.md** |
+
+---
+
+## Project story
+
+### Inspiration
+
+A QNX resource manager can freeze under concurrent load. Every pool worker is
+busy inside a slow handler, no worker is left `RECEIVE`-blocked, and clients
+pile up in `SEND`. The system is restarted, the traffic spike passes, and the
+service looks healthy again.
+
+Now imagine the engineering team. They have a customer report, a trace from
+before the restart, and no way to reproduce the failure. They cannot diagnose
+it, and — worse — they cannot prove their fix worked. A change that merely
+outlasts the spike looks identical to a real fix.
+
+This is the same problem the original RIFT project solves for AI agents, and
+this project ports the same incident loop to QNX resource managers: capture
+the failure, freeze it, replay it, diagnose it, fix it, and **verify the fix
+against the original incident**.
+
+### What it does
+
+RIFT-QNX turns a transient QNX resource-manager stall into a preserved,
+replayable, verifiable incident.
+
+**The invariant it defends.** During active request load, a QNX resource
+manager must retain at least one worker in `RECEIVE`-blocked state. If it does
+not, no worker can accept new requests and clients block in `SEND`.
+
+**Capture.** On the target, `qnx/target/scripts/capture_run.sh` attaches the
+kernel tracer and runs the workload:
+
+```bash
+tracelogger -r -w -b 256 -f "$KEV" -F1 -F2 -F7     # ring-mode kernel trace
+traceprinter -f "$KEV" -o "$TP"                    # normalized event stream
+pidinfo -T                                          # thread states
+```
+
+**Analyse.** The host tool parses the **real** QNX 8.0 `traceprinter -f`
+output — cycle stamps converted through `TRACE_CYCLES_PER_SEC`, `pid:`/`tid:`
+parameters, multi-line `PROCESS :PROCCREATE_NAME` records, and the COMM
+`SMSG`/`RMSG`/`REPLY` aliases — and evaluates the receive-reserve contract
+over it. It reports five distinct violations separately, and it derives
+`CLIENT_SEND_BLOCKING` **only** from kernel trace events, never from
+client-side timing. The resource manager's main thread is excluded from
+reserve accounting, because a QNX resource manager's main thread is expected
+to block in `thread_pool_start()`.
+
+**Freeze.** The incident is sealed into a bundle whose manifest is a SHA-256
+over the **bytes on disk**. Appending one line to the sealed trace makes the
+tool refuse to replay or verify it.
+
+**Replay.** The recorded QNX 8.0 x86_64 image is booted under QEMU, the
+capture script and target binaries are pushed into the guest, the same
+workload configuration is re-run inside the guest with `tracelogger` attached,
+and a fresh `.kev`, normalized trace, client measurements and `pidinfo` are
+retrieved from inside the guest. The replay state is deliberately decomposed —
+`guest_reachable`, `workload_executed`, `evidence_retrieved` — so a reachable
+port can never be mistaken for a completed replay.
+
+**Verify the correction.** The same resource manager is built in two modes from
+one source tree: `rift_resmgr` (the fault — the slow work runs on the receive
+path) and `rift_resmgr_deferred` (the fix — the worker saves the receive id,
+replies with `_RESMGR_NOREPLY`, and a completion worker delivers the real
+reply later with `MsgReply()`). The correction is verified against the
+**same workload and the same contract**, producing a resolution receipt.
+
+**Model proposes. RIFT decides. Evidence verifies.** No model is in the
+verdict path. The exit-code contract is part of the tool: `0` pass/verified,
+`1` verified violation, `2` insufficient evidence, `3` tool or environment
+failure. Missing evidence is never converted into a PASS.
+
+### How we built it
+
+A Python host tool with **zero third-party dependencies** (it runs on any
+Python 3.10+ machine), plus a dual-mode QNX resource manager and a concurrent
+multi-process workload in C.
+
+```
+qnx/
+  target/resource_manager/   resmgr_main.c, request_queue.c   (QNX SDP 8.0)
+  target/clients/            load_client.c, workload_controller.c
+  target/scripts/            capture_run.sh, run_qemu.sh, qnx_docker_build.sh
+  host/rift_qnx/             parser, detector, seal, pipeline, CLI, reports
+  tests/                     91 checks, one command, no QNX needed
+```
+
+The host side is deliberately dependency-free, including its YAML-subset
+scenario loader, so a judge can verify it with one command and nothing else.
+
+The deferred-reply queue carries an exactly-once invariant of its own — every
+receive id is delivered to the completion worker exactly once and never lost.
+A receive id delivered twice would mean `MsgReply()` ran twice on the same
+message; one lost would mean a client waiting forever. Because that queue is
+plain POSIX, the invariant is tested with **real threads under contention** on
+the host, and the test was validated by mutation: a lost receive id, an
+overwritten slot, a pop that ignores shutdown and a shutdown that never
+broadcasts each make the suite fail.
+
+### Challenges we ran into
+
+**The developer machine has no QNX SDP and no QEMU.** QNX SDP 8.0 requires an
+x86-64 Windows or Linux host, and this project was developed on an Apple
+Silicon Mac. Rather than fake it, we did three things:
+
+1. Every command that needs QNX exits with an explicit environment error
+   instead of reporting success. Exit code `3` means "environment failure",
+   and the demo shows it happening on camera.
+2. The host tool was made to run anywhere, so the majority of the system is
+   genuinely exercised — 91 checks, including a real concurrency test.
+3. The QEMU command line, the capture invocations and the environment
+   provenance recorder were written against the official QNX 8.0
+   documentation and are covered by tests that check the command lines
+   themselves, so a judge can see exactly what would run.
+
+`qnx/target/scripts/qnx_docker_build.sh` builds the four target binaries
+inside an x86-64 Linux container with the SDP mounted read-only, for anyone
+developing on an Apple Silicon Mac.
+
+**Getting the detection right.** The first detector produced false greens —
+it dropped between-transition intervals and measured reserve across the
+start-up ramp-up. The fix was to construct intervals between consecutive
+state transitions, to measure the reserve over the *active request window*
+only, and to report ramp-up separately. The resource manager's main thread
+had to be excluded, because a QNX resource manager's main thread is expected
+to block in `thread_pool_start()` and counting it made every correct
+implementation look broken.
+
+**Not letting the tool lie.** The hard part was not detection, it was the
+failure modes where tooling flatters itself: a reachable ssh port reported as
+a completed replay, `result.replayed = True` set before the workload had run,
+a missing trace file treated as an empty-but-valid trace, and usage errors
+colliding with "insufficient evidence". Each of those is now a separate
+state flag or a separate exit code, and each has a test that fails when the
+guard is removed.
+
+### Accomplishments that we're proud of
+
+- The receive-reserve contract is a **named, checkable invariant** that a
+  judge can read in one line and verify in one command.
+- The correction is the pattern **QNX's own documentation prescribes** —
+  preserve the receive id, return `_RESMGR_NOREPLY`, reply later with
+  `MsgReply()` — implemented in the target and verified by the same detector
+  that found the fault.
+- The evidence chain is tamper-evident end to end, and the demo shows a
+  one-line edit being refused on camera.
+- **91 checks run with one command**, on any machine, with no QNX, no QEMU,
+  no network and no third-party packages — including a real multi-threaded
+  concurrency test of the deferred-reply invariant.
+- Every claim in the repository is graded Real / Real but simplified /
+  Fixture / Not built, with the evidence for each line. The demo video states
+  its own limitation on screen.
+
+### What we learned
+
+**A trace is not an incident.** A trace tells you what happened. An incident
+has to carry enough context to be re-executed — the workload, the pool
+configuration, the identity map, and the evidence that produced the verdict.
+That is what "freeze" means here, and it is the difference between a log
+analyser and an assurance tool.
+
+**The hardest part of an assurance tool is the failure path.** Making the
+happy path report a violation is straightforward. Making the tool refuse to
+report *anything* when the evidence is missing, the target is unreachable, or
+the trace's time base is unknown is the work that makes the verdict worth
+trusting.
+
+**Kernel truth and client truth are different things.** A client can measure
+its own latency, but only the kernel trace can establish that a thread was
+blocked in `SEND`. Mixing the two produces confident, wrong verdicts, so the
+detector keeps them strictly separate and says which is which.
+
+### What's next
+
+- Run the full loop on an authorised QNX SDP 8.0 x86_64 host: compile the
+  four binaries, boot the guest, capture a genuine `.kev`, replay it, and
+  produce a before/after comparison with a resolution receipt. The tooling is
+  in place and every command already reports exactly what it could and could
+  not do.
+- Extend the contract detector beyond the receive reserve to other
+  resource-manager invariants (reply latency under pool pressure, request
+  queue depth).
+- Publish the codelab that walks a reader through building a QNX 8.0
+  resource manager that never loses its receive reserve.
+- Ship the evidence pack as a CI job: capture on a QNX runner, freeze, seal,
+  replay, verify, and fail the build if the correction regresses.
+
+---
+
+## Build and run instructions
+
+**QNX version**: QNX SDP 8.0 (QNX Everywhere)
+**Target**: `ntox86_64` — x86_64, in QEMU (`qemu-system-x86_64`) or on physical
+QNX hardware
+**Toolchain**: `qcc -Vgcc_ntox86_64`, environment sourced with `qnxsdp-env.sh`
+
+### Verify the host tool (no QNX needed)
+
+```bash
+python3 qnx/tests/run_all.py
+```
+
+Expected:
+
+```
+All RIFT-QNX host suites passed: 91 checks (68 Python tests + 23 C
+concurrency checks), plus the original RIFT suite and the hero demo.
+```
+
+Requires Python 3.10+ and a C compiler. No third-party Python packages, no
+network, no QNX SDP, no QEMU.
+
+### Build the QNX target
+
+On an authorised QNX SDP 8.0 x86-64 development host:
+
+```bash
+. /path/to/qnx800/qnxsdp-env.sh
+make -C qnx/target/resource_manager all     # rift_resmgr, rift_resmgr_deferred
+make -C qnx/target/clients all              # load_client, workload_controller
+```
+
+On an Apple Silicon Mac with an unpacked SDP available, the cross-compiler
+runs inside an x86-64 Linux container:
+
+```bash
+QNX_SDP=~/qnx800 ./qnx/target/scripts/qnx_docker_build.sh
+```
+
+The SDP is mounted read-only. It is proprietary software: it is never
+committed, never redistributed, and no licence token is ever checked in.
+
+### Run the full loop
+
+```bash
+# Capture and analyse on a QNX target
+./qnx/bin/rift-qnx doctor
+./qnx/bin/rift-qnx run --scenario qnx/target/scenarios/blocking-handler.yaml
+./qnx/bin/rift-qnx analyze --trace qnx/tests/fixtures/sample_blocking.traceprinter.txt \
+    --pool-maximum 4 --response-budget-ns 100000000
+
+# Freeze the incident, then verify the correction against it
+./qnx/bin/rift-qnx freeze --trace qnx/tests/fixtures/sample_blocking.traceprinter.txt \
+    --incident-id RIFT-QNX-INC-DEMO
+./qnx/bin/rift-qnx verify-fix --incident RIFT-QNX-INC-DEMO \
+    --candidate deferred_handler \
+    --candidate-trace qnx/tests/fixtures/sample_deferred.traceprinter.txt
+```
+
+### Exit-code contract
+
+| Code | Meaning |
+|---|---|
+| `0` | pass — the fix is verified against the incident |
+| `1` | a violation was verified (the incident still reproduces) |
+| `2` | insufficient evidence — the tool refuses to guess |
+| `3` | tool or environment failure, including usage errors |
+
+---
+
+## How this project uses QNX
+
+The rules ask the submission to explain how the project uses or supports QNX.
+The specific files, functions and commands a reviewer can check:
+
+| QNX concept | Where | What it proves |
+|---|---|---|
+| Resource-manager registration | `qnx/target/resource_manager/src/resmgr_main.c` | `resmgr_attach()` registers `/dev/rift_resmgr` — a real QNX resource manager, not a thread that looks like one |
+| Worker pool | same | `resmgr_attr_t` + `thread_pool_create()` / `thread_pool_start()` with `lo_water`, `increment`, `hi_water`, `maximum` — the exhaustion knob under test |
+| Deferred reply (the fix) | same | `deferred_handler()` saves the receive id and returns `_RESMGR_NOREPLY`; `completion_worker()` calls `MsgReply()` exactly once |
+| QNX iofunc layer | same | `iofunc_open_default`, `iofunc_write_verify`, `iofunc_read_verify`, `iofunc_unlink_default`, `EAGAIN` under `O_NONBLOCK` |
+| Kernel tracing | `qnx/target/scripts/capture_run.sh` | `tracelogger -r -w -b 256 -f <file> -F1 -F2 -F7`, then `traceprinter -f <file> -o <file>`, plus `pidinfo -T` — the invocations from the QNX 8.0 Utilities Reference (the event file is `-f`, **not** `-o`) |
+| Thread-state model | `qnx/host/rift_qnx/analysis/receive_reserve.py` | THREAD-class states `THRECEIVE`, `THSEND`, `THRUNNING`, … and the COMM aliases `SMSG`/`RMSG`/`REPLY` — the detector speaks QNX's vocabulary, not an invented one |
+| QNX message passing | `qnx/target/clients/src/load_client.c` | clients `open()` the resource manager and `write()`; the client measures completion latency only, while `CLIENT_SEND_BLOCKING` is derived solely from kernel events |
+| QNX 8.0 toolchain | `qnx/target/resource_manager/Makefile`, `qnx/target/clients/Makefile` | `qcc -Vgcc_ntox86_64`; both Makefiles fail loudly when the toolchain is absent |
+| QNX 8.0 image | `qnx/target/scripts/run_qemu.sh`, `qnx/host/rift_qnx/replay/qemu_replay.py` | boots the `ntox86_64` image under QEMU, with the guest's sshd forwarded to the host |
+
+The **host tool itself** is explicitly an eligible project type for this
+category: *"a host-based tool running on Windows, macOS, or Linux that builds,
+tests, analyzes, or otherwise supports software targeting QNX 8.0."*
+RIFT-QNX analyses QNX 8.0 kernel traces, evaluates a QNX resource-manager
+contract, and verifies a QNX-specific correction.
+
+---
+
+## Significant updates (for an existing project)
+
+The rules: *"Projects must be either newly created by the Entrant between
+November 2, 2026 and December 15, 2026, or, if the Entrant's Project existed
+prior to the Hackathon Submission Period (November 2, 2026), must have been
+significantly updated after the start of the Hackathon Submission Period.
+Entrants should explain how their Project was significantly updated during
+the Submission Period."*
+
+RIFT existed before the Submission Period; **RIFT-QNX did not**. Everything
+under `qnx/` was created during the Submission Period, and the original RIFT
+and DELTA code is unchanged. The significant update is the addition of an
+entire QNX 8.0 assurance product:
+
+- **`qnx/target/`** — a dual-mode QNX 8.0 resource manager
+  (`resmgr_attach`, `thread_pool_create`/`start`, `MsgReply`,
+  `_RESMGR_NOREPLY`, the `iofunc` layer), a concurrent multi-process and
+  multi-thread workload client, scenario definitions, and a live
+  kernel-trace capture script using the real `tracelogger`, `traceprinter`
+  and `pidinfo` invocations.
+- **`qnx/host/rift_qnx/`** — a new host tool: a parser for the real QNX 8.0
+  `traceprinter -f` output, trace-derived identity discovery, the
+  receive-reserve contract detector, a hash-sealed incident bundle, the
+  capture/replay/verify pipeline, a QEMU replay transport and the
+  `rift-qnx` CLI with its exit-code contract.
+- **`qnx/tests/`** — 91 checks, including a real multi-threaded concurrency
+  test of the deferred-reply exactly-once invariant, plus a QEMU command-line
+  test suite.
+- **`qnx/docs/`** — the build-against PRD, the agent instructions with a full
+  Real / Real but simplified / Fixture / Not built honesty table, and the
+  hero demo.
+- **Documentation** — the root `README.md` was restructured to lead with
+  RIFT-QNX, and every claim in the QNX documentation carries its evidence.
+
+The full file-level breakdown is in `qnx/HACKATHON_CHANGELOG.md`.
+
+---
+
+## Bonus prize — Best Codelab / Tutorial
+
+The rules: *"Provide the URL of a codelab or tutorial authored during the
+Submission Period that teaches the reader how to perform a task on or for
+QNX 8.0. The codelab is not required to relate to the Entrant's Project."*
+
+This submission includes one, written during the Submission Period:
+
+> **Build a QNX 8.0 Resource Manager That Never Loses Its Receive Reserve**
+> — https://github.com/HillaryIkhais/RIFT/blob/qnx/resource-manager-assurance/qnx/codelab/README.md
+
+It takes the reader from `qcc -Vgcc_ntox86_64` to a live kernel trace: build
+a real resource manager, drive it with concurrent clients, capture a genuine
+`.kev` with `tracelogger`/`traceprinter`, read the receive reserve out of the
+THREAD-class events, and then fix the stall with the `_RESMGR_NOREPLY`
+deferred-reply pattern.
+
+---
+
+## Video
+
+- **Must be**: under 3 minutes, uploaded to **YouTube**, and **publicly
+  visible** (the rules say a Vimeo or self-hosted link does not meet the
+  requirement).
+- **Must not** include third-party trademarks or copyrighted music. The
+  narration is synthesised locally with `espeak-ng`; there is no music.
+- The recording is an honest **host-tool demo**: it runs the real
+  `rift-qnx` commands, and the fixture banner is on screen the whole time
+  stating that the trace input is a committed fixture rather than a live QNX
+  capture.
+
+*(paste the public YouTube URL here once uploaded)*
+
+---
+
+## Manual steps before submitting
+
+These need a browser and a GitHub account, so they are the submitter's to do:
+
+1. **Make the branch the default branch.** GitHub shows the default
+   branch's README on the repository home page, and `git clone` fetches it.
+   The default branch is currently `main`, which does **not** contain the
+   QNX work — a judge who clones the repository would get the original RIFT
+   project and never see RIFT-QNX.
+   *Settings → Branches → Default branch → `qnx/resource-manager-assurance`.*
+   This changes no commits: `main` stays exactly as it is.
+2. **Upload the video to YouTube** and make it public, then paste the link.
+3. **Check the repository About section** shows the MIT licence. The
+   `LICENSE` file is at the root; GitHub detects it, but confirm the
+   "About" panel shows it.
+4. **Set the repository description** to something like
+   `RIFT-QNX — QNX 8.0 resource-manager incident replay & assurance` and add
+   topics (`qnx`, `qnx8`, `resource-manager`, `devtools`, `qnx-everywhere`).
+5. **Re-read the form** for a "How did you improve your project during the
+   hackathon?" field and paste the "Significant updates" section above.

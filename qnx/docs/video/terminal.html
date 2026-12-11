@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RIFT-QNX — terminal</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #111621;
+    --edge: #1e2636;
+    --fg: #c9d5e8;
+    --dim: #6b7891;
+    --accent: #4fd1c5;
+    --warn: #f0b429;
+    --bad: #fc8181;
+    --good: #68d391;
+    --cmd: #7fdbca;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #05070b;
+    font-family: "SF Mono", "JetBrains Mono", "Menlo", "Consolas", monospace;
+    color: var(--fg);
+    overflow: hidden;
+  }
+  #app {
+    position: absolute; inset: 28px;
+    display: flex; flex-direction: column;
+    background: var(--bg);
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 24px 80px rgba(0,0,0,.65);
+  }
+  #titlebar {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--edge);
+    font-size: 15px; color: var(--dim);
+  }
+  .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
+  #titlebar .sp { flex: 1; }
+  #titlebar .brand { color: var(--accent); letter-spacing: .08em; }
+  #banner {
+    flex: 0 0 auto;
+    padding: 9px 18px;
+    background: rgba(240,180,41,.10);
+    border-bottom: 1px solid var(--edge);
+    color: var(--warn);
+    font-size: 16px;
+    letter-spacing: .02em;
+  }
+  #banner b { color: #ffd27a; }
+  #term {
+    flex: 1 1 auto;
+    margin: 0;
+    padding: 18px 22px;
+    overflow-y: auto;
+    font-size: 18px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    scrollbar-width: thin;
+  }
+  #term .cmdline { color: var(--cmd); }
+  #term .err { color: var(--bad); }
+  #term .ok { color: var(--good); }
+  #term .viol { color: #f6ad55; }
+  #prompt {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 22px 14px;
+    background: var(--panel);
+    border-top: 1px solid var(--edge);
+    font-size: 18px;
+  }
+  .user { color: var(--accent); font-weight: 600; }
+  .at { color: var(--dim); }
+  .host { color: #b794f4; font-weight: 600; }
+  .cwd { color: #63b3ed; }
+  .sig { color: var(--dim); }
+  #cmd {
+    flex: 1;
+    background: transparent;
+    border: none; outline: none;
+    color: var(--fg);
+    font: inherit;
+    caret-color: var(--accent);
+    padding: 0;
+  }
+  #cmd::placeholder { color: #4a5568; }
+  #status {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 22px;
+    background: #0d111a;
+    border-top: 1px solid var(--edge);
+    font-size: 17px;
+  }
+  #status .k { color: var(--dim); text-transform: uppercase; letter-spacing: .10em; font-size: 13px; }
+  #last-exit { color: var(--fg); }
+  #headline { color: var(--accent); font-weight: 600; }
+  #headline.bad { color: var(--bad); }
+  #headline.good { color: var(--good); }
+  #headline.warn { color: var(--warn); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="titlebar">
+    <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+    <span class="sp"></span>
+    <span class="brand">RIFT-QNX</span>
+    <span>qnx/docs/video — local host tool</span>
+  </div>
+
+  <div id="banner">
+    <b>HOST-TOOL DEMO.</b>
+    The trace input is a committed <b>FIXTURE</b> in real QNX 8.0 <code>traceprinter</code> format
+    — not a live QNX capture. No QNX SDP or QEMU exists on this machine, and the tool says so.
+  </div>
+
+  <pre id="term"></pre>
+
+  <div id="prompt">
+    <span class="user">rift</span><span class="at">@</span><span class="host">qnx</span><span class="sig">:</span><span class="cwd">~/RIFT</span><span class="sig">$</span>
+    <input id="cmd" type="text" autocomplete="off" spellcheck="false"
+           placeholder="type a command and press Enter">
+  </div>
+
+  <div id="status">
+    <span class="k">exit</span><span id="last-exit" data-exit="">—</span>
+    <span class="k">result</span><span id="headline" data-found="">idle</span>
+  </div>
+</div>
+
+<script>
+const term = document.getElementById('term');
+const input = document.getElementById('cmd');
+const lastExit = document.getElementById('last-exit');
+const headline = document.getElementById('headline');
+
+function classify(line) {
+  if (/^VIOLATION|VIOLATION /.test(line) || /RECEIVE_RESERVE_EXHAUSTED|CLIENT_SEND_BLOCKING|POOL_MAX_EXHAUSTED|HANDLER_BLOCKING|RESPONSE_BUDGET_BREACH/.test(line)) return 'viol';
+  if (/verdict: FIX_VERIFIED/i.test(line) || /classification: PASS/i.test(line)) return 'ok';
+  if (/tampered|mismatch|refused|environment failure|not found on PATH|INSUFFICIENT/i.test(line)) return 'err';
+  return '';
+}
+
+function append(text, cls) {
+  const span = document.createElement('span');
+  if (cls) span.className = cls;
+  span.textContent = text + '\n';
+  term.appendChild(span);
+  term.scrollTop = term.scrollHeight;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function run(command) {
+  append('$ ' + command, 'cmdline');
+  lastExit.removeAttribute('data-exit');
+  lastExit.textContent = 'running…';
+  headline.removeAttribute('data-found');
+  headline.textContent = 'running…';
+  headline.className = '';
+  input.disabled = true;
+
+  let payload;
+  try {
+    const res = await fetch('/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({cmd: command})
+    });
+    payload = await res.json();
+  } catch (err) {
+    payload = {stdout: '', stderr: 'the demo server did not respond\n', exit_code: 3};
+  }
+
+  const lines = (payload.stdout + payload.stderr).split('\n');
+  for (const line of lines) {
+    if (line.length === 0 && lines.length === 1) continue;
+    append(line, classify(line));
+    await sleep(12);
+  }
+
+  lastExit.setAttribute('data-exit', String(payload.exit_code));
+  lastExit.textContent = String(payload.exit_code);
+  headline.setAttribute('data-found', payload.headline_found ? '1' : '0');
+  headline.textContent = payload.headline || 'no result';
+  headline.className = payload.headline_found
+    ? (/REFUSED|INSUFFICIENT|VIOLATION|tampered/i.test(payload.headline) ? 'bad' : 'good')
+    : 'warn';
+
+  input.disabled = false;
+  input.focus();
+}
+
+input.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter') return;
+  const command = input.value.trim();
+  if (!command) return;
+  input.value = '';
+  run(command);
+});
+</script>
+</body>
+</html>

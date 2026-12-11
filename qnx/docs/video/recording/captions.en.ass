@@ -1,0 +1,28 @@
+[Script Info]
+Title: RIFT-QNX demo captions
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,38,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,80,80,150,1
+Style: Top,Arial,38,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,8,80,80,70,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.08,0:00:10.87,Top,,0,0,0,,A QNX resource manager can freeze under load. The system\Nrestarts, the spike passes, and the failure is gone —\Nunreproducible. RIFT-QNX makes it reproducible.
+Dialogue: 0,0:00:13.37,0:00:21.46,Default,,0,0,0,,First it checks the environment. There is no QNX SDP on\Nthis machine, and the tool says so out loud instead of\Npretending.
+Dialogue: 0,0:00:22.81,0:00:28.91,Default,,0,0,0,,Now the failing trace. Every number you see comes from the\Nkernel trace itself, never from a model.
+Dialogue: 0,0:00:30.22,0:00:40.95,Default,,0,0,0,,The verdict: zero workers in receive for two hundred and\Nforty eight milliseconds, so clients pile up blocked in\Nsend. Exit code one means a real violation was proven.
+Dialogue: 0,0:00:42.29,0:00:49.95,Default,,0,0,0,,RIFT freezes the incident into a bundle, sealed with a\NSHA-256 manifest computed over the bytes on disk.
+Dialogue: 0,0:00:51.29,0:00:59.10,Default,,0,0,0,,So the evidence cannot be quietly edited afterwards. I\Nappend one line to the sealed trace, and the tool refuses\Nto verify it.
+Dialogue: 0,0:01:00.71,0:01:10.43,Default,,0,0,0,,Now the corrected resource manager. Same workload, same\Ncontract — but the worker returns to receive, because the\Nhandler replies later with a deferred message.
+Dialogue: 0,0:01:11.97,0:01:17.37,Default,,0,0,0,,And the fix is verified against the original incident, not\Nagainst some easier new scenario.
+Dialogue: 0,0:01:22.02,0:01:30.05,Default,,0,0,0,,Replay needs a live QNX target. There is none here, so the\Ntool returns insufficient evidence instead of inventing a\Nresult.
+Dialogue: 0,0:01:34.60,0:01:40.64,Default,,0,0,0,,One command verifies the whole tool for a judge. Ninety\None checks, no QNX required.
+Dialogue: 0,0:01:42.00,0:01:52.39,Default,,0,0,0,,And this is the actual QNX target source. The deferred\Nhandler takes the receive id, replies with the no-reply\Nflag, and a completion worker delivers the real reply\Nlater.
+Dialogue: 0,0:01:53.74,0:02:02.25,Default,,0,0,0,,And this is the capture path on the target: the real\Ntracelogger and traceprinter invocations from the QNX 8.0\NUtilities Reference.
+Dialogue: 0,0:02:02.85,0:02:09.03,Top,,0,0,0,,Model proposes. RIFT decides. Evidence verifies. The\Nbranch link is on the submission.

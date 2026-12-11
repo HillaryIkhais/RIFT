@@ -19,6 +19,8 @@ typedef struct {
     int      rcvid;      /* receive id to be replied to; valid only while in_use */
     uint32_t op_id;      /* workload operation identifier */
     uint32_t client_seq; /* per-client sequence number */
+    uint32_t nbytes;     /* bytes the client wrote; the MsgReply() status for
+                           * an _IO_WRITE must be this count */
     uint64_t received_ns;/* monotonic timestamp of receipt */
 } pending_request_t;
 

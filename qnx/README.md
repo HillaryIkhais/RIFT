@@ -49,7 +49,7 @@ link to QNX is in a specific, named place:
 | Thread-pool attributes (`lo_water`, `increment`, `hi_water`, `maximum`) | same | `resmgr_attr_t`, `thread_pool_create()`, `thread_pool_start()` | The exhaustion knob under test |
 | Blocking handler (the fault) | same | `blocking_handler()` — synchronous `MsgReply(ctp->rcvid, nbytes, NULL, 0)` | Why the worker never returns to RECEIVE |
 | Deferred handler (the fix) | same | `deferred_handler()` — saves `rcvid`, returns `_RESMGR_NOREPLY` | The correction, in QNX terms |
-| Completion path | same | `completion_worker()` — `MsgReply(pending.rcvid, sizeof(rift_reply_t), NULL, 0)` | Exactly-one reply per receive id |
+| Completion path | same | `completion_worker()` — `MsgReply(pending.rcvid, pending.nbytes, NULL, 0)` | Exactly-one reply per receive id |
 | I/O plumbing | same | `iofunc_open_default`, `iofunc_write_verify`, `iofunc_read_verify`, `iofunc_unlink_default` | Standard QNX iofunc layer; `EAGAIN` under `O_NONBLOCK` |
 | Pending-request queue | `qnx/target/resource_manager/src/request_queue.c` | `pthread_mutex_t` + `pthread_cond_t` | Deferred replies are thread-safe |
 | Concurrent workload | `qnx/target/clients/src/load_client.c` | `open("/dev/rift_resmgr")`, `write()`, per-thread `pthread` workers | The load that exhausts the pool |
@@ -284,16 +284,22 @@ immediately:
 /* qnx/target/resource_manager/src/resmgr_main.c — deferred_handler() */
 static int deferred_handler(resmgr_context_t *ctp, io_write_t *msg)
 {
-    request_queue_push(&g_pending, ctp->rcvid, ...);
+    pending_request_t pending;
+    pending.rcvid  = ctp->rcvid;      /* keep the receive id */
+    pending.nbytes = (uint32_t)msg->i.nbytes;
+    request_queue_push(&g_pending, &pending);
     return _RESMGR_NOREPLY;      /* worker returns to RECEIVE now */
 }
 
 /* ... and a separate completion worker answers later. */
 static void *completion_worker(void *arg)
 {
-    request_queue_pop(&g_pending, &pending);
+    request_queue_pop(&g_queue, &pending);
     sleep_ns(SLOW_OP_NS);
-    MsgReply(pending.rcvid, (int)sizeof(rift_reply_t), NULL, 0);
+    /* The status for an _IO_WRITE is the number of bytes written -- the
+       same count the blocking handler reports, so both modes present an
+       identical client-facing contract. */
+    MsgReply(pending.rcvid, (int)pending.nbytes, NULL, 0);
 }
 ```
 

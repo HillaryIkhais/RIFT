@@ -26,7 +26,7 @@
 | Reproduction | **Real but simplified** | The replay path re-executes the workload on a QNX target through `qnxrun`/`ssh` and compares the fresh trace against the frozen one. In this repo it has only been exercised against the committed fixtures. |
 | Fix verification | **Real, fixture-backed** | The *mechanism* is real — the candidate build is re-evaluated against the identical contract and workload. The *evidence* in the demo is the committed deferred-reply fixture, not a live QNX capture. |
 | Demo traces | **Fixture** | `qnx/tests/fixtures/*.traceprinter.txt` are synthetic kernel traces written in the exact format QNX 8.0 `traceprinter` produces, regenerated deterministically by `qnx/tests/fixtures/make_fixtures.py`. They are **not** captures of a live QNX run, and every screen that shows them says so. |
-| Video demo | **Not built** | `qnx/docs/demo.py` is a terminal demo, not a recorded video. |
+| Video demo | **Real, fixture-backed** | `qnx/docs/video/recording/recording.voiceover.mp4` — 130.6 s, 1920×1080, 13/13 on-screen assertions passed during recording, narration drift 0 ms (`fit.en.json`). It records the real CLI running against the committed fixtures in a whitelisted terminal; every screen labels the input a fixture and the absence of QNX SDP/QEMU is shown by the tool itself (`doctor`, `replay` → exit 3). It is **not** footage of a live QNX target. Regeneration steps in `qnx/docs/video/README.md`. |
 
 ### Known Limits
 
@@ -38,17 +38,17 @@
 
 4. **Unknown time base ⇒ no verdict.** A cycle-stamped trace whose header lacks `TRACE_CYCLES_PER_SEC` yields `INSUFFICIENT_TRACE`, never a PASS and never a fabricated duration.
 
-5. **No video recorded.** A <3-minute public video showing the loop running on a real QNX 8.0 target requires the SDP.
+5. **The video is a host-tool demo, not live QNX footage.** A recording of the loop running on a real QNX 8.0 target still requires the SDP; the committed video says so on screen and in its narration rather than implying otherwise.
 
 6. **Not a production deployment.** This is a developer assurance tool. There is no live system it is deployed against.
 
 ### Real / Real but simplified / Fixture / Not built
 
-- **Real**: trace parser, identity discovery, invariant detector, hash sealing, tamper detection, exit-code contract, CLI, orchestration pipeline, deterministic verification, deferred-reply exactly-once invariant, environment-provenance recorder
+- **Real**: trace parser, identity discovery, invariant detector, hash sealing, tamper detection, exit-code contract, CLI, orchestration pipeline, deterministic verification, deferred-reply exactly-once invariant, environment-provenance recorder, recorded demo video (fixture-backed, labelled as such)
 - **Real but simplified**: end-to-end replay against a live QNX target (only fixture-backed here)
 - **Real, unexercised**: the QNX 8.0 target code and the kernel-trace capture path (written against the official QNX 8.0 API, never compiled or run)
 - **Fixture**: the demo traces (synthetic, real-format, deterministically regenerable)
-- **Not built**: recorded video, QEMU boot image, automated video generation
+- **Not built**: QEMU boot image; a live-QNX-target recording (the committed video is fixture-backed and labelled as such)
 
 ---
 

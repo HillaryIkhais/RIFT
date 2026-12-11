@@ -1,0 +1,70 @@
+{
+  "tag": "en",
+  "lines": [
+    {
+      "atMs": 87,
+      "endMs": 12507,
+      "text": "A QNX resource manager can freeze under load. The system restarts, the spike passes, and the failure is gone — unreproducible. RIFT-QNX makes it reproducible."
+    },
+    {
+      "atMs": 12507,
+      "endMs": 22066,
+      "text": "First it checks the environment. There is no QNX SDP on this machine, and the tool says so out loud instead of pretending."
+    },
+    {
+      "atMs": 22066,
+      "endMs": 29519,
+      "text": "Now the failing trace. Every number you see comes from the kernel trace itself, never from a model."
+    },
+    {
+      "atMs": 29519,
+      "endMs": 41559,
+      "text": "The verdict: zero workers in receive for two hundred and forty eight milliseconds, so clients pile up blocked in send. Exit code one means a real violation was proven."
+    },
+    {
+      "atMs": 41559,
+      "endMs": 50559,
+      "text": "RIFT freezes the incident into a bundle, sealed with a SHA-256 manifest computed over the bytes on disk."
+    },
+    {
+      "atMs": 50559,
+      "endMs": 59757,
+      "text": "So the evidence cannot be quietly edited afterwards. I append one line to the sealed trace, and the tool refuses to verify it."
+    },
+    {
+      "atMs": 59757,
+      "endMs": 71035,
+      "text": "Now the corrected resource manager. Same workload, same contract — but the worker returns to receive, because the handler replies later with a deferred message."
+    },
+    {
+      "atMs": 71035,
+      "endMs": 77986,
+      "text": "And the fix is verified against the original incident, not against some easier new scenario."
+    },
+    {
+      "atMs": 77986,
+      "endMs": 90661,
+      "text": "Replay needs a live QNX target. There is none here, so the tool returns insufficient evidence instead of inventing a result."
+    },
+    {
+      "atMs": 90661,
+      "endMs": 101251,
+      "text": "One command verifies the whole tool for a judge. Ninety one checks, no QNX required."
+    },
+    {
+      "atMs": 101251,
+      "endMs": 112993,
+      "text": "And this is the actual QNX target source. The deferred handler takes the receive id, replies with the no-reply flag, and a completion worker delivers the real reply later."
+    },
+    {
+      "atMs": 112993,
+      "endMs": 122857,
+      "text": "And this is the capture path on the target: the real tracelogger and traceprinter invocations from the QNX 8.0 Utilities Reference."
+    },
+    {
+      "atMs": 122857,
+      "endMs": 130627,
+      "text": "Model proposes. RIFT decides. Evidence verifies. The branch link is on the submission."
+    }
+  ]
+}

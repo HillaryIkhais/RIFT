@@ -1,0 +1,77 @@
+1
+00:00:00,087 --> 00:00:10,874
+A QNX resource manager can freeze under load. The
+system restarts, the spike passes, and the failure
+is gone — unreproducible. RIFT-QNX makes it
+reproducible.
+
+2
+00:00:13,373 --> 00:00:21,464
+First it checks the environment. There is no QNX SDP
+on this machine, and the tool says so out loud
+instead of pretending.
+
+3
+00:00:22,813 --> 00:00:28,917
+Now the failing trace. Every number you see comes
+from the kernel trace itself, never from a model.
+
+4
+00:00:30,226 --> 00:00:40,958
+The verdict: zero workers in receive for two hundred
+and forty eight milliseconds, so clients pile up
+blocked in send. Exit code one means a real
+violation was proven.
+
+5
+00:00:42,294 --> 00:00:49,957
+RIFT freezes the incident into a bundle, sealed with
+a SHA-256 manifest computed over the bytes on disk.
+
+6
+00:00:51,292 --> 00:00:59,108
+So the evidence cannot be quietly edited afterwards.
+I append one line to the sealed trace, and the tool
+refuses to verify it.
+
+7
+00:01:00,718 --> 00:01:10,433
+Now the corrected resource manager. Same workload,
+same contract — but the worker returns to receive,
+because the handler replies later with a deferred
+message.
+
+8
+00:01:11,979 --> 00:01:17,374
+And the fix is verified against the original
+incident, not against some easier new scenario.
+
+9
+00:01:22,029 --> 00:01:30,059
+Replay needs a live QNX target. There is none here,
+so the tool returns insufficient evidence instead of
+inventing a result.
+
+10
+00:01:34,608 --> 00:01:40,649
+One command verifies the whole tool for a judge.
+Ninety one checks, no QNX required.
+
+11
+00:01:42,001 --> 00:01:52,390
+And this is the actual QNX target source. The
+deferred handler takes the receive id, replies with
+the no-reply flag, and a completion worker delivers
+the real reply later.
+
+12
+00:01:53,744 --> 00:02:02,256
+And this is the capture path on the target: the real
+tracelogger and traceprinter invocations from the
+QNX 8.0 Utilities Reference.
+
+13
+00:02:02,857 --> 00:02:09,039
+Model proposes. RIFT decides. Evidence verifies. The
+branch link is on the submission.
+

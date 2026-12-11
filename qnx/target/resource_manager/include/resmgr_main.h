@@ -42,14 +42,6 @@ typedef struct {
     uint32_t flags;
 } rift_request_t;
 
-/* Reply payload. */
-typedef struct {
-    int32_t  status;
-    uint32_t op_id;
-    uint32_t client_seq;
-    uint64_t completed_ns;
-} rift_reply_t;
-
 /* Configuration, overridable from the command line. */
 extern int g_resmgr_mode;
 extern int g_lo_water;

@@ -1,0 +1,123 @@
+{
+  "tag": "en",
+  "totalDriftMs": 0,
+  "lines": [
+    {
+      "index": 0,
+      "text": "A QNX resource manager can freeze under load. The system restarts, the spike passes, and the failure is gone \u2014 unreproducible. RIFT-QNX makes it reproducible.",
+      "atMs": 87,
+      "sceneAtMs": 87,
+      "spokenMs": 10787,
+      "availableMs": 13286,
+      "overrunMs": -2499
+    },
+    {
+      "index": 1,
+      "text": "First it checks the environment. There is no QNX SDP on this machine, and the tool says so out loud instead of pretending.",
+      "atMs": 13373,
+      "sceneAtMs": 12507,
+      "spokenMs": 8091,
+      "availableMs": 9440,
+      "overrunMs": -1349
+    },
+    {
+      "index": 2,
+      "text": "Now the failing trace. Every number you see comes from the kernel trace itself, never from a model.",
+      "atMs": 22813,
+      "sceneAtMs": 22066,
+      "spokenMs": 6104,
+      "availableMs": 7413,
+      "overrunMs": -1309
+    },
+    {
+      "index": 3,
+      "text": "The verdict: zero workers in receive for two hundred and forty eight milliseconds, so clients pile up blocked in send. Exit code one means a real violation was proven.",
+      "atMs": 30226,
+      "sceneAtMs": 29519,
+      "spokenMs": 10732,
+      "availableMs": 12068,
+      "overrunMs": -1336
+    },
+    {
+      "index": 4,
+      "text": "RIFT freezes the incident into a bundle, sealed with a SHA-256 manifest computed over the bytes on disk.",
+      "atMs": 42294,
+      "sceneAtMs": 41559,
+      "spokenMs": 7663,
+      "availableMs": 8998,
+      "overrunMs": -1335
+    },
+    {
+      "index": 5,
+      "text": "So the evidence cannot be quietly edited afterwards. I append one line to the sealed trace, and the tool refuses to verify it.",
+      "atMs": 51292,
+      "sceneAtMs": 50559,
+      "spokenMs": 7816,
+      "availableMs": 9426,
+      "overrunMs": -1610
+    },
+    {
+      "index": 6,
+      "text": "Now the corrected resource manager. Same workload, same contract \u2014 but the worker returns to receive, because the handler replies later with a deferred message.",
+      "atMs": 60718,
+      "sceneAtMs": 59757,
+      "spokenMs": 9715,
+      "availableMs": 11261,
+      "overrunMs": -1546
+    },
+    {
+      "index": 7,
+      "text": "And the fix is verified against the original incident, not against some easier new scenario.",
+      "atMs": 71979,
+      "sceneAtMs": 71035,
+      "spokenMs": 5395,
+      "availableMs": 10050,
+      "overrunMs": -4655
+    },
+    {
+      "index": 8,
+      "text": "Replay needs a live QNX target. There is none here, so the tool returns insufficient evidence instead of inventing a result.",
+      "atMs": 82029,
+      "sceneAtMs": 77986,
+      "spokenMs": 8030,
+      "availableMs": 12579,
+      "overrunMs": -4549
+    },
+    {
+      "index": 9,
+      "text": "One command verifies the whole tool for a judge. Ninety one checks, no QNX required.",
+      "atMs": 94608,
+      "sceneAtMs": 90661,
+      "spokenMs": 6041,
+      "availableMs": 7393,
+      "overrunMs": -1352
+    },
+    {
+      "index": 10,
+      "text": "And this is the actual QNX target source. The deferred handler takes the receive id, replies with the no-reply flag, and a completion worker delivers the real reply later.",
+      "atMs": 102001,
+      "sceneAtMs": 101251,
+      "spokenMs": 10389,
+      "availableMs": 11743,
+      "overrunMs": -1354
+    },
+    {
+      "index": 11,
+      "text": "And this is the capture path on the target: the real tracelogger and traceprinter invocations from the QNX 8.0 Utilities Reference.",
+      "atMs": 113744,
+      "sceneAtMs": 112993,
+      "spokenMs": 8512,
+      "availableMs": 9113,
+      "overrunMs": -601
+    },
+    {
+      "index": 12,
+      "text": "Model proposes. RIFT decides. Evidence verifies. The branch link is on the submission.",
+      "atMs": 122857,
+      "sceneAtMs": 122857,
+      "spokenMs": 6182,
+      "availableMs": 7770,
+      "overrunMs": -1588
+    }
+  ]
+}
