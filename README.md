@@ -87,15 +87,25 @@ On the QNX target, `capture_run.sh` attaches the kernel tracer and runs the
 workload:
 
 ```bash
-tracelogger -r -w -b 256 -f "$KEV" -F1 -F2 -F7     # ring-mode kernel trace
+tracelogger -c -w -b 256 -k 8 -f "$KEV" -F1 -F2 -F7  # linear-mode kernel trace
 traceprinter -f "$KEV" -o "$TP"                    # normalized event stream
-pidinfo -T                                          # thread states
+pidin info; pidin threads                         # process and thread inventory
 ```
+
+`-F` **disables** a trace class, so `-F1 -F2 -F7` turns off kernel calls,
+interrupts and system events and keeps `PROCESS`, `THREAD` and
+`COMMUNICATION`. The capture runs in linear mode rather than ring mode: ring
+mode only writes the event file on `SIGINT` and overwrites its kernel buffer
+as it wraps, so the start of a long capture can be lost. `traceprinter` checks
+for a valid QNX licence key before it runs, so when the target has no activated
+licence the raw `.kev` is preserved and the **host** normalizes it instead.
 
 The host tool then parses that output with the **real** QNX 8.0
 `traceprinter` format — cycle stamps, `pid:` / `tid:` parameters,
-multi-line `PROCESS` records, and the `SMSG` / `RMSG` / `REPLY` communication
-aliases — and runs the contract detector over it.
+multi-line `PROCESS` records, and the QNX 8.0 communication labels
+(`SND_MESSAGE` / `REC_MESSAGE` / `REPLY_MESSAGE`, with the shorter
+`SMSG` / `RMSG` / `REPLY` spellings accepted as aliases) — and runs the
+contract detector over it.
 
 Three facts are kept rigorously separate, because conflating them is how
 tooling lies:
@@ -122,7 +132,8 @@ seal and is detected — the demo shows this live.
 Replay boots the recorded QNX 8.0 x86_64 image under QEMU, pushes the
 capture script and the target binaries onto the guest, re-runs the *same*
 workload configuration, and retrieves a **fresh** `.kev`, a fresh normalized
-trace, fresh client measurements and fresh `pidinfo` from inside the guest.
+trace, fresh client measurements and fresh process/thread inventory from
+inside the guest.
 
 The replay state is deliberately decomposed so that a reachable guest can
 never be mistaken for a completed replay:
@@ -185,11 +196,12 @@ python3 qnx/tests/run_all.py     # one-command judge gate
 [PASS] CLI contract                 test_cli.py
 [PASS] capture pipeline             test_pipeline.py
 [PASS] QEMU replay transport        test_qemu_replay.py
+[PASS] QNX target contract          test_target_contract.py
 [PASS] request queue concurrency   test_request_queue.c
 [PASS] original RIFT suite          test_rift.py
 [PASS] hero demo                    qnx/docs/demo.py
 
-All RIFT-QNX host suites passed: 91 checks (68 Python tests + 23 C
+All RIFT-QNX host suites passed: 114 checks (91 Python tests + 23 C
 concurrency checks), plus the original RIFT suite and the hero demo.
 ```
 
@@ -211,7 +223,7 @@ qnx/
     clients/             # Concurrent multi-process, multi-thread workload
     scripts/             # capture_run.sh, run_qemu.sh, qnx_docker_build.sh
   host/rift_qnx/         # Host tool — parse, detect, seal, replay, verify
-  tests/                 # 91 checks, one command, no QNX needed
+  tests/                 # 114 checks, one command, no QNX needed
   codelab/               # Hands-on QNX 8.0 codelab
   docs/PRD.md            # Build-against spec
   docs/demo.py           # The full incident loop, with live tamper detection
@@ -244,11 +256,26 @@ committed, never redistributed, and no licence token is ever checked in.
 ### Honest status
 
 The host tool — trace parser, contract detector, hash sealing, CLI and
-pipeline — is real and exercised (91 checks). The **QNX target code and the
+pipeline — is real and exercised (114 checks). The **QNX target code and the
 live kernel-trace capture path have never been compiled or run**, because the
 development machine has no QNX SDP and no QEMU. Every command that needs QNX
 exits with an explicit environment error rather than reporting success, and
 the demo states that its traces are fixtures.
+
+The target sources are not left to chance, though: `qnx/tests/test_target_contract.py`
+checks them against the QNX SDP 8.0 library reference — the I/O table must be
+filled with `iofunc_func_init()` and never written as a positional initializer,
+the write handler must use the documented return conventions, the two build
+variants must never share an object file — and it proves the last point by
+running the real Makefile against a recording stub compiler. That suite caught
+two defects that would have made the submission's central claim false: the
+resource manager's write handler was never installed, and the "corrected"
+binary was a byte-for-byte copy of the faulty baseline.
+
+`.github/workflows/build-qnx80.yml` compiles everything for real on a GitHub
+runner with QNX SDP 8.0 installed headlessly, so no multi-gigabyte download is
+needed on the contributor's machine. It is skipped until the three myQNX
+secrets are added.
 
 The full honesty table is in [`qnx/docs/AGENTS.md`](qnx/docs/AGENTS.md); the
 build and run instructions are in [`qnx/README.md`](qnx/README.md).

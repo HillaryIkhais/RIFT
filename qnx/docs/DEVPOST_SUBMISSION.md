@@ -21,7 +21,7 @@ out ready to paste. The rules are quoted where a specific phrase matters.
 | URL to your code repository | **https://github.com/HillaryIkhais/RIFT/tree/qnx/resource-manager-assurance** |
 | Demonstration video | https://youtu.be/CIahzNMIFb8 |
 | License | **MIT** — the `LICENSE` file is at the repository root and is detected by GitHub |
-| Built with | QNX 8.0, QNX SDP 8.0, `qcc -Vgcc_ntox86_64`, Python 3.10+, POSIX threads, QEMU, `tracelogger`, `traceprinter`, `pidinfo` |
+| Built with | QNX 8.0, QNX SDP 8.0, `qcc -Vgcc_ntox86_64`, Python 3.10+, POSIX threads, QEMU, `tracelogger`, `traceprinter`, `pidin` |
 | Submitter type | Individual |
 | New or existing project | **Existing project, significantly updated during the Submission Period** — see "Significant updates" below |
 | How the project uses or supports QNX | See "How this project uses QNX" below |
@@ -61,10 +61,16 @@ not, no worker can accept new requests and clients block in `SEND`.
 kernel tracer and runs the workload:
 
 ```bash
-tracelogger -r -w -b 256 -f "$KEV" -F1 -F2 -F7     # ring-mode kernel trace
+tracelogger -c -w -b 256 -k 8 -f "$KEV" -F1 -F2 -F7  # linear-mode kernel trace
 traceprinter -f "$KEV" -o "$TP"                    # normalized event stream
-pidinfo -T                                          # thread states
+pidin info; pidin threads                         # process and thread inventory
 ```
+
+`-F` **disables** a trace class, so `-F1 -F2 -F7` turns off kernel calls,
+interrupts and system events and keeps `PROCESS`, `THREAD` and
+`COMMUNICATION`. The capture uses linear mode, not ring mode: ring mode only
+writes the event file on `SIGINT` and overwrites its kernel buffer as it
+wraps, so the start of a long capture can be lost.
 
 **Analyse.** The host tool parses the **real** QNX 8.0 `traceprinter -f`
 output — cycle stamps converted through `TRACE_CYCLES_PER_SEC`, `pid:`/`tid:`
@@ -83,7 +89,8 @@ tool refuse to replay or verify it.
 **Replay.** The recorded QNX 8.0 x86_64 image is booted under QEMU, the
 capture script and target binaries are pushed into the guest, the same
 workload configuration is re-run inside the guest with `tracelogger` attached,
-and a fresh `.kev`, normalized trace, client measurements and `pidinfo` are
+and a fresh `.kev`, normalized trace, client measurements and process/thread
+inventory (`pidin`) are
 retrieved from inside the guest. The replay state is deliberately decomposed —
 `guest_reachable`, `workload_executed`, `evidence_retrieved` — so a reachable
 port can never be mistaken for a completed replay.
@@ -112,7 +119,7 @@ qnx/
   target/clients/            load_client.c, workload_controller.c
   target/scripts/            capture_run.sh, run_qemu.sh, qnx_docker_build.sh
   host/rift_qnx/             parser, detector, seal, pipeline, CLI, reports
-  tests/                     91 checks, one command, no QNX needed
+  tests/                     114 checks, one command, no QNX needed
 ```
 
 The host side is deliberately dependency-free, including its YAML-subset
@@ -137,7 +144,7 @@ Silicon Mac. Rather than fake it, we did three things:
    instead of reporting success. Exit code `3` means "environment failure",
    and the demo shows it happening on camera.
 2. The host tool was made to run anywhere, so the majority of the system is
-   genuinely exercised — 91 checks, including a real concurrency test.
+   genuinely exercised — 114 checks, including a real concurrency test.
 3. The QEMU command line, the capture invocations and the environment
    provenance recorder were written against the official QNX 8.0
    documentation and are covered by tests that check the command lines
@@ -146,6 +153,37 @@ Silicon Mac. Rather than fake it, we did three things:
 `qnx/target/scripts/qnx_docker_build.sh` builds the four target binaries
 inside an x86-64 Linux container with the SDP mounted read-only, for anyone
 developing on an Apple Silicon Mac.
+
+**Two defects that would have made the central claim false.** Reading the
+QNX SDP 8.0 library reference instead of assuming the API caught them before
+any compiler did:
+
+1. The resource manager's I/O function table was a positional initializer.
+   In QNX 8.0 `resmgr_io_funcs_t` begins `nfuncs, read, write, …`, so the open
+   handler landed in the `read` slot and **`write` was `NULL` — the write
+   handler was never installed** and the resource manager could never have
+   served a request. The table is now filled with `iofunc_func_init()` and
+   only `read`/`write` are overridden.
+2. Both build variants shared one set of object files, so the `-DDEFAULT_MODE`
+   of whichever built first leaked into the other. **The "corrected" binary was
+   a byte-for-byte copy of the faulty baseline.** Each variant now compiles
+   into its own object directory, and CI fails the build if the two binaries
+   hash identically.
+
+Both are pinned by `qnx/tests/test_target_contract.py`, which runs the real
+Makefile against a recording stub compiler and asserts the two variants are
+compiled with different modes and never link a shared object. Both fixes were
+validated by re-injecting the defect and watching the suite fail.
+
+**The capture recipe was wrong in the way that only the manual reveals.**
+`tracelogger -F` *disables* a class rather than enabling one; `-r` ring mode
+only writes the event file on `SIGINT` and overwrites its kernel buffer as it
+wraps, so the start of a long capture can be lost; `traceprinter` refuses to
+run without an activated licence key, which a target normally does not have;
+and the QNX 8.0 process/thread utility is `pidin`, not the QNX 6.x `pidinfo`.
+The capture script now runs linear mode, disables exactly the three classes
+that are not needed, always preserves the raw `.kev`, and falls back to
+normalizing it with the host's licensed `traceprinter`.
 
 **Getting the detection right.** The first detector produced false greens —
 it dropped between-transition intervals and measured reserve across the
@@ -174,7 +212,7 @@ guard is removed.
   that found the fault.
 - The evidence chain is tamper-evident end to end, and the demo shows a
   one-line edit being refused on camera.
-- **91 checks run with one command**, on any machine, with no QNX, no QEMU,
+- **114 checks run with one command**, on any machine, with no QNX, no QEMU,
   no network and no third-party packages — including a real multi-threaded
   concurrency test of the deferred-reply invariant.
 - Every claim in the repository is graded Real / Real but simplified /
@@ -240,7 +278,7 @@ python3 qnx/tests/run_all.py
 Expected:
 
 ```
-All RIFT-QNX host suites passed: 91 checks (68 Python tests + 23 C
+All RIFT-QNX host suites passed: 114 checks (91 Python tests + 23 C
 concurrency checks), plus the original RIFT suite and the hero demo.
 ```
 
@@ -266,6 +304,17 @@ QNX_SDP=~/qnx800 ./qnx/target/scripts/qnx_docker_build.sh
 
 The SDP is mounted read-only. It is proprietary software: it is never
 committed, never redistributed, and no licence token is ever checked in.
+
+**Or with no local download at all** — `.github/workflows/build-qnx80.yml`
+installs QNX SDP 8.0 headlessly on an `ubuntu-22.04` GitHub runner using QNX's
+own CI recipe and compiles all four binaries. Add three repository secrets
+(`QNX_USER`, `QNX_PASSWORD`, `QNX_LICENSE`), then
+**Actions → Build QNX 8.0 target → Run workflow**. The job uploads the
+binaries with their SHA-256 sums and fails if the two resource-manager
+variants are byte-identical (which would mean the "fixed" binary is really
+the faulty baseline). Credentials are passed through an options file and
+every line of installer output is scrubbed, because the log of a public
+repository is public. Full details: `qnx/docs/QNX_HOST_SETUP.md`, Option C.
 
 ### Run the full loop
 
@@ -305,9 +354,9 @@ The specific files, functions and commands a reviewer can check:
 | Resource-manager registration | `qnx/target/resource_manager/src/resmgr_main.c` | `resmgr_attach()` registers `/dev/rift_resmgr` — a real QNX resource manager, not a thread that looks like one |
 | Worker pool | same | `resmgr_attr_t` + `thread_pool_create()` / `thread_pool_start()` with `lo_water`, `increment`, `hi_water`, `maximum` — the exhaustion knob under test |
 | Deferred reply (the fix) | same | `deferred_handler()` saves the receive id and returns `_RESMGR_NOREPLY`; `completion_worker()` calls `MsgReply()` exactly once |
-| QNX iofunc layer | same | `iofunc_open_default`, `iofunc_write_verify`, `iofunc_read_verify`, `iofunc_unlink_default`, `EAGAIN` under `O_NONBLOCK` |
-| Kernel tracing | `qnx/target/scripts/capture_run.sh` | `tracelogger -r -w -b 256 -f <file> -F1 -F2 -F7`, then `traceprinter -f <file> -o <file>`, plus `pidinfo -T` — the invocations from the QNX 8.0 Utilities Reference (the event file is `-f`, **not** `-o`) |
-| Thread-state model | `qnx/host/rift_qnx/analysis/receive_reserve.py` | THREAD-class states `THRECEIVE`, `THSEND`, `THRUNNING`, … and the COMM aliases `SMSG`/`RMSG`/`REPLY` — the detector speaks QNX's vocabulary, not an invented one |
+| QNX iofunc layer | same | `iofunc_func_init()` fills the POSIX defaults and only `io_funcs.read` / `io_funcs.write` are overridden, `iofunc_write_verify`, `iofunc_read_verify`, `EAGAIN` under `O_NONBLOCK` |
+| Kernel tracing | `qnx/target/scripts/capture_run.sh` | `tracelogger -c -w -b 256 -k 8 -f <file> -F1 -F2 -F7`, then `traceprinter -f <file> -o <file>`, plus `pidin info` / `pidin threads` — the invocations from the QNX 8.0 Utilities Reference (the event file is `-f`, **not** `-o`; `-F` disables a class; linear mode, not ring mode) |
+| Thread-state model | `qnx/host/rift_qnx/analysis/receive_reserve.py` | THREAD-class states `THRECEIVE`, `THSEND`, `THRUNNING`, … and the COMM labels `SND_MESSAGE`/`REC_MESSAGE`/`REPLY_MESSAGE` (plus the `SMSG`/`RMSG`/`REPLY` aliases) — the detector speaks QNX's vocabulary, not an invented one |
 | QNX message passing | `qnx/target/clients/src/load_client.c` | clients `open()` the resource manager and `write()`; the client measures completion latency only, while `CLIENT_SEND_BLOCKING` is derived solely from kernel events |
 | QNX 8.0 toolchain | `qnx/target/resource_manager/Makefile`, `qnx/target/clients/Makefile` | `qcc -Vgcc_ntox86_64`; both Makefiles fail loudly when the toolchain is absent |
 | QNX 8.0 image | `qnx/target/scripts/run_qemu.sh`, `qnx/host/rift_qnx/replay/qemu_replay.py` | boots the `ntox86_64` image under QEMU, with the guest's sshd forwarded to the host |
@@ -346,12 +395,12 @@ and the software it targets is a genuine QNX 8.0 resource manager.
   `lo_water`/`increment`/`hi_water`/`maximum` attributes: the exhaustion
   knob the invariant is measured against.
 - **QNX kernel tracing utilities** — `qnx/target/scripts/capture_run.sh`
-  runs the documented `tracelogger -r … -f <file> -F1 -F2 -F7`,
-  `traceprinter -f <file> -o <file>` and `pidinfo -T` invocations. The host
+  runs the documented `tracelogger -c … -f <file> -F1 -F2 -F7`,
+  `traceprinter -f <file> -o <file>` and `pidin` invocations. The host
   detector (`qnx/host/rift_qnx/analysis/receive_reserve.py`,
   `evaluate()` at :98) reads THREAD states `THRECEIVE`/`THSEND` and COMM
-  `SMSG`/`RMSG`/`REPLY` events out of that trace — QNX's vocabulary, not an
-  invented one.
+  `SND_MESSAGE`/`REC_MESSAGE`/`REPLY_MESSAGE` events out of that trace —
+  QNX's vocabulary, not an invented one.
 - **QEMU `ntox86_64` guest** — `qnx/target/scripts/run_qemu.sh` and
   `qnx/host/rift_qnx/replay/qemu_replay.py` boot the x86_64 guest with
   `virtio-net-pci,netdev=net0`, push the capture script and binaries in,
@@ -390,15 +439,17 @@ entire QNX 8.0 assurance product:
   `_RESMGR_NOREPLY`, the `iofunc` layer), a concurrent multi-process and
   multi-thread workload client, scenario definitions, and a live
   kernel-trace capture script using the real `tracelogger`, `traceprinter`
-  and `pidinfo` invocations.
+  and `pidin` invocations.
 - **`qnx/host/rift_qnx/`** — a new host tool: a parser for the real QNX 8.0
   `traceprinter -f` output, trace-derived identity discovery, the
   receive-reserve contract detector, a hash-sealed incident bundle, the
   capture/replay/verify pipeline, a QEMU replay transport and the
   `rift-qnx` CLI with its exit-code contract.
-- **`qnx/tests/`** — 91 checks, including a real multi-threaded concurrency
-  test of the deferred-reply exactly-once invariant, plus a QEMU command-line
-  test suite.
+- **`qnx/tests/`** — 114 checks, including a real multi-threaded concurrency
+  test of the deferred-reply exactly-once invariant, a QEMU command-line
+  test suite, and a suite that pins the target sources to the QNX SDP 8.0
+  library reference (the I/O function table must never be a positional
+  initializer, and the two build variants must never share an object file).
 - **`qnx/docs/`** — the build-against PRD, the agent instructions with a full
   Real / Real but simplified / Fixture / Not built honesty table, and the
   hero demo.

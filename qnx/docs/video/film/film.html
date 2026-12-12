@@ -192,7 +192,7 @@
       thread_pool_start(pool);<br>
       <span style="color:var(--green);">return _RESMGR_NOREPLY;</span> <span style="color:var(--dim);">// worker returns to RECEIVE</span><br>
       MsgReply(pending.rcvid, (int)pending.nbytes, NULL, 0);<br>
-      <span style="color:var(--dim);">// capture: tracelogger -r -w -b 256 -f &lt;file&gt; -F1 -F2 -F7</span><br>
+      <span style="color:var(--dim);">// capture: tracelogger -c -w -b 256 -k 8 -f &lt;file&gt; -F1 -F2 -F7</span><br>
       <span style="color:var(--dim);">//          traceprinter -f &lt;file&gt; -o &lt;file&gt;</span>
     </div>
     <div id="honestStrip">NO LIVE SDP OR QEMU ON THIS MACHINE - replay returns INSUFFICIENT (exit 3), never a fabricated pass.</div>
@@ -208,7 +208,7 @@
       <div class="t1">RIFT-QNX</div>
       <div class="t2">Make failure remediation testable.</div>
     </div>
-    <div id="endCmd">VERIFY IT YOURSELF: python3 qnx/tests/run_all.py - 91 checks - no QNX required</div>
+    <div id="endCmd">VERIFY IT YOURSELF: python3 qnx/tests/run_all.py - 114 checks - no QNX required</div>
   </section>
 
   <div id="chrome">

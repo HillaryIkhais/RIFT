@@ -194,26 +194,35 @@ This is the part that makes the difference between "it looked slow" and "I
 can prove it".
 
 ```bash
-sudo tracelogger -r -w -b 256 -f /tmp/rift.kev -F1 -F2 -F7 &
+sudo tracelogger -c -w -b 256 -k 8 -f /tmp/rift.kev -F1 -F2 -F7 &
 ```
 
 | Flag | Meaning |
 |---|---|
-| `-r` | ring mode — the buffer wraps instead of stopping, so a long run does not lose the beginning |
-| `-w` | write the buffer out continuously |
-| `-b 256` | buffer size in KB |
+| `-c` | continuous mode — capture until the tracer is stopped (the default is iterations mode) |
+| `-w` | log **wide** events: several times more data, including the communication-class parameters RIFT uses to join client threads to their messages |
+| `-b 256` | maximum number of dynamic buffers used to copy events out to the file (default 64) |
+| `-k 8` | kernel buffers per CPU (default 8) |
 | `-f` | **the event file** (it is `-f`, *not* `-o`) |
-| `-F1` | kernel calls |
-| `-F2` | interrupts |
-| `-F7` | system |
+| `-F1` | **disables** kernel calls |
+| `-F2` | **disables** interrupts |
+| `-F7` | **disables** system events |
 
-Now run the workload again, then stop the tracer with **Ctrl-C** — in ring
-mode the tracer flushes on SIGINT:
+`-F` *disables* a class; several may be given. Disabling 1, 2 and 7 keeps the
+`PROCESS`, `THREAD` and `COMMUNICATION` classes, which is what RIFT reads.
+
+Run the workload again, then stop the tracer with **Ctrl-C** (SIGINT):
 
 ```bash
 sudo ./workload_controller -c 8 -t 4 -n 200
 # ... in the tracer terminal: Ctrl-C
 ```
+
+This script runs in **linear** mode (the default, no `-r`). In ring mode the
+tracer keeps the events in the kernel buffer and only writes the file on
+SIGINT, overwriting the buffer as it wraps — so the beginning of a long
+capture can be lost. In linear mode filled buffers are flushed to the event
+file as they are produced.
 
 Normalize the trace:
 
@@ -221,12 +230,20 @@ Normalize the trace:
 traceprinter -f /tmp/rift.kev -o /tmp/rift.traceprinter.txt
 ```
 
-And capture the thread states while the workload is running, in a third
-terminal:
+`traceprinter` checks for a valid QNX licence key before it runs. If the
+target has no activated licence it will refuse; copy the `.kev` to your SDP
+host and run `traceprinter` there instead.
+
+And capture the process and thread inventory while the workload is running, in
+a third terminal:
 
 ```bash
-pidinfo -T
+pidin info
+pidin threads
 ```
+
+`pidin` is the QNX 8.0 utility for this. `pidinfo` was its name in QNX 6.x
+and is not present in QNX 8.0.
 
 **What you have now:** a genuine `.kev` from a live QNX 8.0 kernel, the
 normalized event stream QNX's own `traceprinter` produced, and a snapshot of
@@ -393,8 +410,11 @@ kernel. Try `sudo`, and check that `procnto` was started with tracing
 enabled.
 
 **`traceprinter` produces an empty file.** The tracer was stopped before it
-flushed. Send **SIGINT** (Ctrl-C) rather than `SIGKILL`; in ring mode
-SIGINT is what writes the buffer out.
+flushed. Send **SIGINT** (Ctrl-C) rather than **SIGKILL**.
+
+**`traceprinter` refuses to run.** It checks for a valid QNX licence key
+before it does anything. Activate a licence on the target, or copy the `.kev`
+to your SDP host and run `traceprinter` there.
 
 **My durations are nonsense.** The trace has no `TRACE_CYCLES_PER_SEC`
 header, so the cycle stamps cannot be converted. Capture the trace again and

@@ -1,4 +1,10 @@
-13:#   6. normalizes the trace with `traceprinter -f`,
-82:tracelogger -r -w -b 256 -f "${KEV}" -F1 -F2 -F7 &
-120:pidinfo -T > "${PIDINFO}" 2>&1 || pidinfo > "${PIDINFO}" 2>&1 || true
-126:traceprinter -f "${KEV}" -o "${TP}" || traceprinter -f "${KEV}" > "${TP}"
+13:#   6. normalizes the trace with `traceprinter -f` when the target can run it,
+111:tracelogger -c -w -b 256 -k 8 -f "${KEV}" -F1 -F2 -F7 &
+159:if command -v pidin >/dev/null 2>&1; then
+161:        echo "=== pidin info ==="
+162:        pidin info 2>&1 || true
+163:        echo "=== pidin threads ==="
+164:        pidin threads 2>&1 || true
+169:    echo "capture_run: neither pidin nor pidinfo found on the target" >&2
+183:    if traceprinter -f "${KEV}" -o "${TP}" 2>"${WORKDIR}/traceprinter.err" \
+184:       || traceprinter -f "${KEV}" > "${TP}" 2>>"${WORKDIR}/traceprinter.err"; then

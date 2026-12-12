@@ -23,10 +23,38 @@ verbatim in `evidence/`:
 | `verify_fix.txt` | `rift-qnx verify-fix ... deferred_handler` | exit 0; `FIX_VERIFIED` |
 | `replay.txt` | `rift-qnx replay ...` | exit 3; `INSUFFICIENT` (`qnxrun` not found) |
 | `rm_source_grep.txt` | `grep` on `resmgr_main.c` | `resmgr_attach`, `thread_pool_start`, `_RESMGR_NOREPLY`, `MsgReply(pending.rcvid, pending.nbytes)` |
-| `capture_grep.txt` | `grep` on `capture_run.sh` | real `tracelogger -r ... -F1 -F2 -F7`, `traceprinter -f`, `pidinfo -T` |
+| `capture_grep.txt` | `grep` on `capture_run.sh` | real `tracelogger -c -w -b 256 -k 8 -f ... -F1 -F2 -F7`, `traceprinter -f`, `pidin info` / `pidin threads` |
 
-Test suite at capture time: `python3 qnx/tests/run_all.py` - 91 checks
-(68 Python + 23 C), all passing (the closing frame states this).
+Test suite at capture time: `python3 qnx/tests/run_all.py` - 114 checks
+(91 Python + 23 C), all passing (the closing frame states this).
+
+### Re-render on 2026-12-12
+
+Two on-screen facts went stale after the QNX SDP 8.0 documentation review,
+so they were corrected in the source and re-rendered rather than left in
+the film:
+
+1. Scene 06 quoted `tracelogger -r -w -b 256 -f <file> -F1 -F2 -F7`. Ring
+   mode (`-r`) only writes the event file on `SIGINT` and overwrites its
+   kernel buffer as it wraps, so it is the wrong choice for this capture.
+   The capture script was changed to linear mode and the film line now
+   reads `tracelogger -c -w -b 256 -k 8 -f <file> -F1 -F2 -F7`.
+2. The closing card said "91 checks". The suite gained
+   `qnx/tests/test_target_contract.py` (23 checks), so it now says
+   "114 checks", which is what `run_all.py` itself reports.
+
+Only the frames that show those two strings were re-rendered (750 of 4800:
+scene 06's source panel and the closing card); the other 4050 frames are
+byte-identical. `evidence/capture_grep.txt` and `evidence/rm_source_grep.txt`
+were regenerated with the same `grep` invocations the recording rig
+(`../demo_server.py`) whitelists, and every other evidence file was
+re-executed and confirmed unchanged (`doctor`, both `analyze` runs,
+`verify-fix` and `replay` produce the same output against the still-sealed
+`RIFT-QNX-INC-DEMO` bundle).
+
+Measured on the delivered file after the re-encode: 160.000 s, 4800 frames,
+1920x1080, 30 fps, H.264 + AAC, integrated loudness -14.9 LUFS, true peak
+-1.4 dBTP (ebur128).
 
 ## Scenario choice (and a rejected alternative)
 

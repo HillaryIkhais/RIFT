@@ -23,8 +23,8 @@ verdict path, and missing evidence is never converted into a PASS.
 
 | | |
 |---|---|
-| **Host tool (parser, detector, sealing, CLI, pipeline)** | **Real and exercised** — 91 checks (68 Python tests + 23 C concurrency checks), one command, no QNX needed |
-| **QNX target code + kernel-trace capture path** | **Real, written against the QNX 8.0 API — but never compiled or run here** |
+| **Host tool (parser, detector, sealing, CLI, pipeline)** | **Real and exercised** — 114 checks (91 Python tests + 23 C concurrency checks), one command, no QNX needed |
+| **QNX target code + kernel-trace capture path** | **Real, written against the QNX 8.0 API — but never compiled or run here.** The API contract is regression-tested (`qnx/tests/test_target_contract.py`) and the real compile runs in CI (`.github/workflows/build-qnx80.yml`) once the myQNX secrets are added. |
 | **Demo evidence** | **Fixture**: synthetic kernel traces in the exact format QNX 8.0 `traceprinter -f` produces |
 
 This repository was developed on an Apple M3 Mac with **no QNX SDP and no
@@ -47,15 +47,15 @@ link to QNX is in a specific, named place:
 |---|---|---|---|
 | Resource-manager registration | `qnx/target/resource_manager/src/resmgr_main.c` | `resmgr_attach()` in `main()` → `/dev/rift_resmgr` | Real QNX RM, real path |
 | Thread-pool attributes (`lo_water`, `increment`, `hi_water`, `maximum`) | same | `resmgr_attr_t`, `thread_pool_create()`, `thread_pool_start()` | The exhaustion knob under test |
-| Blocking handler (the fault) | same | `blocking_handler()` — synchronous `MsgReply(ctp->rcvid, nbytes, NULL, 0)` | Why the worker never returns to RECEIVE |
+| Blocking handler (the fault) | same | `blocking_handler()` — sleeps for the device latency, then `_IO_SET_WRITE_NBYTES()` + `return EOK` so the library replies | Why the worker never returns to RECEIVE |
 | Deferred handler (the fix) | same | `deferred_handler()` — saves `rcvid`, returns `_RESMGR_NOREPLY` | The correction, in QNX terms |
 | Completion path | same | `completion_worker()` — `MsgReply(pending.rcvid, pending.nbytes, NULL, 0)` | Exactly-one reply per receive id |
-| I/O plumbing | same | `iofunc_open_default`, `iofunc_write_verify`, `iofunc_read_verify`, `iofunc_unlink_default` | Standard QNX iofunc layer; `EAGAIN` under `O_NONBLOCK` |
+| I/O plumbing | same | `iofunc_func_init()` defaults, overridden `io_funcs.read` / `io_funcs.write`, `iofunc_write_verify`, `iofunc_read_verify` | Standard QNX iofunc layer; `EAGAIN` under `O_NONBLOCK` |
 | Pending-request queue | `qnx/target/resource_manager/src/request_queue.c` | `pthread_mutex_t` + `pthread_cond_t` | Deferred replies are thread-safe |
 | Concurrent workload | `qnx/target/clients/src/load_client.c` | `open("/dev/rift_resmgr")`, `write()`, per-thread `pthread` workers | The load that exhausts the pool |
 | Multi-process load driver | `qnx/target/clients/src/workload_controller.c` | `fork()` + JSONL merge | The workload the replay re-runs |
-| **Kernel trace capture** | `qnx/target/scripts/capture_run.sh` | `tracelogger -r -w -b 256 -f "$KEV" -F1 -F2 -F7`, then `traceprinter -f "$KEV" -o "$TP"`, `pidinfo -T` | The real QNX 8.0 Utilities Reference invocations (the event file is `-f`, **not** `-o`) |
-| **Trace normalization** | `qnx/host/rift_qnx/adapters/traceprinter.py` | `parse_traceprinter()` — cycle stamps → µs via `TRACE_CYCLES_PER_SEC`, `pid:`/`tid:`, multi-line `PROCESS :PROCCREATE_NAME`, COMM `SMSG`/`RMSG`/`REPLY` | Reads what `traceprinter -f` actually prints |
+| **Kernel trace capture** | `qnx/target/scripts/capture_run.sh` | `tracelogger -c -w -b 256 -k 8 -f "$KEV" -F1 -F2 -F7`, then `traceprinter -f "$KEV" -o "$TP"`, `pidin info` / `pidin threads` | The real QNX 8.0 Utilities Reference invocations (the event file is `-f`, **not** `-o`; `-F` *disables* a class; linear mode, not ring mode) |
+| **Trace normalization** | `qnx/host/rift_qnx/adapters/traceprinter.py` | `parse_traceprinter()` — cycle stamps → µs via `TRACE_CYCLES_PER_SEC`, `pid:`/`tid:`, multi-line `PROCESS :PROCCREATE_NAME`, COMM `SND_MESSAGE`/`REC_MESSAGE`/`REPLY_MESSAGE` (plus the `SMSG`/`RMSG`/`REPLY` aliases) | Reads what `traceprinter -f` actually prints |
 | Trace class semantics | `qnx/host/rift_qnx/analysis/receive_reserve.py` | THREAD-class states (`THRECEIVE`, `THSEND`, `THRUNNING`, …) | QNX thread-state model, not an invented one |
 
 **Show a judge:** `qnx/target/resource_manager/src/resmgr_main.c` (the QNX
@@ -81,7 +81,7 @@ reader for that trace).
 | **Toolchain** | `qcc -Vgcc_ntox86_64` from QNX SDP 8.0 |
 | **Environment** | source `qnxsdp-env.sh` from the SDP install |
 | **Dev host** | x86_64 Linux or Windows (the SDP is not available for Apple Silicon) |
-| **Target utilities** | `tracelogger`, `traceprinter`, `pidinfo` (SDP + instrumented kernel) |
+| **Target utilities** | `tracelogger`, `traceprinter`, `pidin` (SDP + instrumented kernel) |
 
 ---
 
@@ -189,12 +189,14 @@ python3 qnx/tests/run_all.py
        test_pipeline: 15/15 pass
 [PASS] QEMU replay transport        test_qemu_replay.py
        test_qemu_replay: 14/14 pass
+[PASS] QNX target contract          test_target_contract.py
+       test_target_contract: 23/23 pass
 [PASS] request queue concurrency   test_request_queue.c
        test_request_queue: all checks pass
 [PASS] original RIFT suite          test_rift.py
 [PASS] hero demo                    qnx/docs/demo.py
 
-All RIFT-QNX host suites passed: 91 checks (68 Python tests + 23 C
+All RIFT-QNX host suites passed: 114 checks (91 Python tests + 23 C
 concurrency checks), plus the original RIFT suite and the hero demo.
 ```
 
@@ -416,9 +418,10 @@ qnx/
     replay/verify_fix.py       Cause classification (A/B), candidate selection
     reports/                   html_report.py, junit_report.py
     cli.py                     rift-qnx
-  tests/                       run_all.py + 5 Python suites + 1 C suite
-                               (91 checks: 68 Python + 23 C)
+  tests/                       run_all.py + 6 Python suites + 1 C suite
+                               (114 checks: 91 Python + 23 C)
     test_request_queue.c       Deferred-reply queue concurrency test
+    test_target_contract.py    QNX 8.0 API contract for the target sources
     fixtures/                  make_fixtures.py + 2 trace fixtures
   docs/                        PRD.md, AGENTS.md, demo.py
   README.md                    this file

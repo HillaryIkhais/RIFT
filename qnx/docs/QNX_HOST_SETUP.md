@@ -15,7 +15,7 @@ real QNX 8.0 kernel".
 
 | | |
 |---|---|
-| **Host** | x86-64 Windows or x86-64 Linux. (An Apple Silicon Mac works via the container path below.) |
+| **Host** | x86-64 Windows or x86-64 Linux. (An Apple Silicon Mac works via the container path below. **No host at all** works via GitHub Actions — Option C, which downloads nothing to your machine.) |
 | **SDP** | QNX SDP 8.0 — free for non-commercial use via QNX Everywhere: <https://qnx.software/en/developers/get-started/qnx-everywhere> |
 | **Target** | the `ntox86_64` image in QEMU (`qemu-system-x86_64`), or a physical QNX machine |
 | **Licence** | the SDP ships with a non-commercial licence for personal use; a commercial deployment needs a paid licence |
@@ -94,7 +94,7 @@ It produces, inside the guest:
 /tmp/rift_qnx/trace.kev                # the genuine kernel trace
 /tmp/rift_qnx/trace.traceprinter.txt   # the normalized event stream
 /tmp/rift_qnx/measurements.jsonl       # the client measurements
-/tmp/rift_qnx/pidinfo.txt              # the thread states
+/tmp/rift_qnx/pidinfo.txt              # the process/thread inventory (pidin)
 ```
 
 and prints `RIFT_CAPTURE_OK` on success — the host tool refuses to treat a
@@ -201,7 +201,56 @@ QNX machine over `ssh`, which is often easier:
 
 ---
 
-## Option C — no QNX host at all (the honest fallback)
+## Option C — GitHub Actions (no local download at all)
+
+`.github/workflows/build-qnx80.yml` installs QNX SDP 8.0 headlessly on an
+`ubuntu-22.04` runner and compiles all four target binaries with
+`qcc -Vgcc_ntox86_64`. Nothing multi-gigabyte is downloaded to your machine,
+which is the point of this option: it works on a metered connection.
+
+It follows QNX's own CI recipe ("Setting up QNX build pipelines in open-source
+repositories", QNX, November 2026): myQNX login cookie → silent
+`qnx-setup-*.run` install → `-syncLicenseKeys -activateAll` →
+`-mirrorBaseline qnx800` → `-cleanInstall -installBaseline com.qnx.qnx800`.
+
+Add three repository secrets (**Settings → Secrets and variables → Actions →
+New repository secret**):
+
+| Secret | Value |
+|---|---|
+| `QNX_USER` | your myQNX account e-mail |
+| `QNX_PASSWORD` | your myQNX password |
+| `QNX_LICENSE` | the deployed non-commercial licence key (myQNX License Manager: **Accept**, then **Deploy** — the key is only shown after that) |
+
+Then run **Actions → Build QNX 8.0 target → Run workflow**. It also triggers
+on a push that changes `qnx/target/**`.
+
+What the job does that a naive version gets wrong:
+
+* Credentials go to the QNX Software Center CLI through an **options file**
+  (`@file`), because the CLI writes a command-line password into its own log
+  in cleartext.
+* Every line of Software Center output is piped through
+  `qnx/target/scripts/scrub_qnx_log.py` before it is printed. The log of a
+  public repository is public, and the CLI prints the account e-mail in a
+  rewritten form (`name_example_com`) and prints licence keys in error
+  messages.
+* The activation is released at the end of the job (`-deactivateAll`), so a
+  finished CI run does not hold an activation slot.
+* `$HOME` is never changed: `qcc` and `traceprinter` read the activated
+  licence from `$HOME/.qnx/license`.
+* The build **fails if the two resource-manager variants hash identically** —
+  that would mean they share an object file and the before/after comparison
+  is void.
+
+The job uploads `rift-qnx80-binaries` (the four binaries, `build-info.txt`,
+`binaries-info.txt`, `SHA256SUMS`). With no secrets configured the workflow
+**skips cleanly** rather than failing, so pushes stay green while the licence
+is being set up.
+
+---
+
+## Option D — no QNX host at all (the honest fallback)
 
 If no authorised QNX host is available, the submission must say so plainly
 and the demonstration must be labelled. The repository already does this:
@@ -227,7 +276,7 @@ When the live run is done, these are the things a judge will look for:
 |---|---|---|
 | 1 | The target compiles | The compiler output, and the four binaries |
 | 2 | The environment is recorded | `qnx_environment.json` |
-| 3 | The trace is genuine | The `.kev` from the guest, plus `traceprinter -f "$KEV" -o "$TP"` run on it |
+| 3 | The trace is genuine | The `.kev` from the guest, plus `traceprinter -f "$KEV" -o "$TP"` run on it. `traceprinter` checks for a valid QNX licence key before it runs, so if the guest has none, copy the `.kev` to the SDP host and run it there — the host runner does exactly that |
 | 4 | The detector really ran on it | The `rift-qnx analyze` output over the live trace |
 | 5 | The correction was re-run on the same workload | The second `.kev`, from the deferred build |
 | 6 | The fix is verified against the original incident | `rift-qnx verify-fix` → `FIX_VERIFIED` |

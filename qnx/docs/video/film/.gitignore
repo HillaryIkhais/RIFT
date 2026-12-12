@@ -6,5 +6,7 @@ qc/
 qc-contact.png
 mix.wav
 render*.log
+encode.log
+*.log
 *.html.mp4
 qc-contact-full.png

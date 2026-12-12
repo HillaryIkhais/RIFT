@@ -24,7 +24,7 @@ $ git diff main -- rift/ demo_rift.py test_rift.py
 |---|---|
 | `qnx/target/` | QNX SDP 8.0 x86_64 source (resource manager, clients, scenarios, capture scripts) |
 | `qnx/host/rift_qnx/` | Host-side Python tool (trace adapter, identity discovery, contract detector, capture pipeline, CLI, reports) |
-| `qnx/tests/` | 91 checks across 5 Python suites + 1 C suite + a fixture generator |
+| `qnx/tests/` | 114 checks across 6 Python suites + 1 C suite + a fixture generator |
 | `qnx/docs/` | PRD.md, AGENTS.md (honesty table), demo.py |
 
 ### QNX Target
@@ -35,15 +35,16 @@ $ git diff main -- rift/ demo_rift.py test_rift.py
 | `qnx/target/resource_manager/src/request_queue.c` | Thread-safe pending-request queue (mutex + condvar); a freed slot is marked `rcvid == -1`; each receive id is replied exactly once |
 | `qnx/target/resource_manager/include/request_queue.h` | Queue interface |
 | `qnx/target/resource_manager/include/resmgr_main.h` | RM interface, modes and pool attributes |
-| `qnx/target/resource_manager/Makefile` | Builds `rift_resmgr` (blocking) and `rift_resmgr_deferred` with `qcc -Vgcc_ntox86_64`; fails loudly without the toolchain |
+| `qnx/target/resource_manager/Makefile` | Builds `rift_resmgr` (blocking) and `rift_resmgr_deferred` with `qcc -Vgcc_ntox86_64`; fails loudly without the toolchain. Each variant compiles its own copy of the shared sources into `obj/blocking/` and `obj/deferred/`, so the `-DDEFAULT_MODE` of one cannot leak into the other |
 | `qnx/target/clients/src/load_client.c` | Concurrent client: N worker threads, each with its own `open()`, unique `op_id`, JSONL output, `budget_ns` |
 | `qnx/target/clients/src/workload_controller.c` | Forks N client processes and merges their JSONL output |
 | `qnx/target/clients/include/load_client.h` | Client interface |
 | `qnx/target/clients/Makefile` | Builds `load_client` and `workload_controller` with `qcc -Vgcc_ntox86_64` |
 | `qnx/target/scenarios/blocking-handler.yaml` | Baseline scenario, with `expected_diagnosis` for the CI gate |
 | `qnx/target/scenarios/deferred-reply.yaml` | Corrected scenario, same workload |
-| `qnx/target/scripts/capture_run.sh` | **Live kernel-trace capture**: `tracelogger -r -w -b 256 -f "$KEV" -F1 -F2 -F7`, RM + workload launch, `pidinfo -T`, `traceprinter -f "$KEV" -o "$TP"`, `RIFT_CAPTURE_OK` trailer |
+| `qnx/target/scripts/capture_run.sh` | **Live kernel-trace capture**: `tracelogger -c -w -b 256 -k 8 -f "$KEV" -F1 -F2 -F7` (linear mode; `-F` *disables* a class), RM + workload launch, `pidin info` / `pidin threads`, `traceprinter -f "$KEV" -o "$TP"` (best effort — it needs an activated licence, so the raw `.kev` is always preserved for host-side normalization), `RIFT_CAPTURE_OK` trailer |
 | `qnx/target/scripts/capture_trace.sh` | Standalone capture window; correct `-f` flags and SIGINT flush |
+| `qnx/target/scripts/scrub_qnx_log.py` | Removes the myQNX password, the account e-mail (including the Software Center's `name_example_com` spelling) and every licence-key shape from QNX Software Center output before it is printed, because the CI log of a public repository is public |
 | `qnx/target/scripts/run_qemu.sh` | Boots QNX 8.0 x86_64 in QEMU (`qemu-system-x86_64`) |
 | `qnx/target/scripts/qnx_docker_build.sh` | Builds the four target binaries inside an x86-64 Linux container (`docker run --platform linux/amd64`) with the SDP mounted read-only — for development on an Apple Silicon Mac. The SDP is never copied into the repository. |
 | `qnx/target/scripts/record_environment.sh` | Records the SDP version, host OS and architecture, `qcc -Vgcc_ntox86_64` version, target variant and QEMU version as JSON. A result is only reproducible if the environment that produced it is known. |
@@ -147,7 +148,7 @@ A: `qnx/target/resource_manager/src/resmgr_main.c` (`resmgr_attach()`,
 `thread_pool_create()`/`thread_pool_start()`, `MsgReply()`,
 `_RESMGR_NOREPLY`, `iofunc_write_verify()`),
 `qnx/target/clients/src/load_client.c`,
-`qnx/target/scripts/capture_run.sh` (`tracelogger`/`traceprinter`/`pidinfo`),
+`qnx/target/scripts/capture_run.sh` (`tracelogger`/`traceprinter`/`pidin`),
 and `qnx/host/rift_qnx/adapters/traceprinter.py`, which parses what
 `traceprinter -f` actually prints.
 
@@ -159,7 +160,11 @@ Toolchain `qcc -Vgcc_ntox86_64`, environment from `qnxsdp-env.sh`.
 A: **No, and the repository says so everywhere.** This machine has no QNX SDP
 and no QEMU, so the target binaries were never compiled and no live `.kev` was
 captured. Every command that needs QNX exits **3** with an explicit reason.
-The host tool is real and has 91 passing checks.
+The host tool is real and has 114 passing checks. The target sources are
+checked against the QNX SDP 8.0 library reference by
+`qnx/tests/test_target_contract.py`, and `.github/workflows/build-qnx80.yml`
+performs the real compile on a GitHub runner once the three myQNX secrets are
+added.
 
 **Q: Then what is the demo actually showing?**
 A: The host tool doing real work on committed fixtures: parsing a trace in
@@ -170,7 +175,7 @@ on screen is produced by the code in front of you, and the demo labels its
 traces as fixtures.
 
 **Q: How do I verify in under a minute?**
-A: `python3 qnx/tests/run_all.py` — 91 checks (68 Python tests + 23 C
+A: `python3 qnx/tests/run_all.py` — 114 checks (91 Python tests + 23 C
 concurrency checks), the original RIFT suite and the demo. No QNX, no QEMU, no
 network, no third-party packages.
 
@@ -210,7 +215,7 @@ artifacts in `.rift_store/qnx/` with no code changes.
 ## Verification Commands
 
 ```bash
-python3 qnx/tests/run_all.py          # 91 checks + original RIFT suite + demo
+python3 qnx/tests/run_all.py          # 114 checks + original RIFT suite + demo
 make -C qnx verify                     # the same, via make
 make -C qnx ctest                      # the deferred-reply queue concurrency test alone
 ./qnx/bin/rift-qnx doctor             # environment report
