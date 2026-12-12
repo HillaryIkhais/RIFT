@@ -24,12 +24,17 @@ venv/
 qnx/target/resource_manager/rift_resmgr
 qnx/target/resource_manager/rift_resmgr_deferred
 qnx/target/resource_manager/*.o
+qnx/target/resource_manager/obj/
 qnx/target/clients/load_client
 qnx/target/clients/workload_controller
 qnx/target/clients/*.o
+qnx/target/clients/obj/
 qnx/tests/.test_request_queue
 *.kev
 *.traceprinter.txt
+
+# macOS Finder metadata (never part of the project).
+.DS_Store
 
 # RIFT-QNX video recording intermediates.
 # The finished mp4, the captions and the verification report ARE committed;

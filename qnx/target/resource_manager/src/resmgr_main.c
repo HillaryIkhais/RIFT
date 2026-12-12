@@ -4,9 +4,9 @@
  *
  *   MODE_BLOCKING  (Version A, the faulty baseline)
  *       The handler performs a slow synchronous operation inline and then
- *       replies. The worker stays occupied for the whole operation, so under
- *       concurrent load no worker remains RECEIVE-blocked and clients
- *       SEND-block.
+ *       returns the number of bytes written. The worker stays occupied for
+ *       the whole operation, so under concurrent load no worker remains
+ *       RECEIVE-blocked and clients SEND-block.
  *
  *   MODE_DEFERRED  (Version B, the corrected design)
  *       The handler saves the receive id, hands the pending operation to a
@@ -18,12 +18,28 @@
  * "/dev/rift_resmgr". The worker pool is a separate thread_pool_create() /
  * thread_pool_start() pair whose attributes (lo_water, increment, hi_water,
  * maximum) are configurable per scenario.
+ *
+ * API notes (QNX SDP 8.0):
+ *   - The POSIX layer tables are resmgr_connect_funcs_t / resmgr_io_funcs_t.
+ *     iofunc_func_init() fills them with the default handlers, and only the
+ *     two handlers RIFT actually replaces (read and write) are overridden.
+ *     The table is never written as a positional initializer: the order of
+ *     the members is a header detail, and a positional initializer silently
+ *     installs the wrong handler in the wrong slot.
+ *   - A write handler reports success by setting the byte count with
+ *     _IO_SET_WRITE_NBYTES() and returning EOK; it reports failure by
+ *     returning the errno directly; it takes over the reply by returning
+ *     _RESMGR_NOREPLY.
+ *   - <sys/iofunc.h> must be included before <sys/resmgr.h> (RESMGR_OCB_T)
+ *     and <sys/resmgr.h> before <sys/dispatch.h> (THREAD_POOL_PARAM_T).
  */
 #include "resmgr_main.h"
 #include "request_queue.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +49,7 @@
 #include <sys/dispatch.h>
 #include <sys/iofunc.h>
 #include <sys/neutrino.h>
+#include <sys/resmgr.h>
 #include <sys/stat.h>
 
 int g_resmgr_mode = DEFAULT_MODE;
@@ -54,6 +71,16 @@ long g_device_ns = DEFAULT_DEVICE_NS;
 static request_queue_t g_pending;
 static pthread_t g_completion_tid;
 static int g_completion_started = 0;
+
+/* POSIX-layer state. These must outlive the pool: resmgr_attach() stores the
+ * pointers, not copies of the structures. */
+static resmgr_connect_funcs_t connect_funcs;
+static resmgr_io_funcs_t      io_funcs;
+static iofunc_attr_t          iofunc_attr;
+
+/* Worker thread attributes. Also referenced by the pool for its whole life. */
+static pthread_attr_t worker_attr;
+static int            worker_attr_ready = 0;
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -89,27 +116,18 @@ void resmgr_report_worker_state(int tid, const char *state)
 /* The slow synchronous operation happens here, inside the worker. The worker
    cannot return to RECEIVE until it finishes, which is precisely the failure
    RIFT-QNX detects. */
-static int blocking_handler(resmgr_context_t *ctp, io_write_t *msg)
+static int blocking_handler(resmgr_context_t *ctp, const rift_request_t *req,
+                            uint32_t nbytes)
 {
-    int nbytes = msg->i.nbytes;
-    const rift_request_t *req;
-
-    if (nbytes < (int)sizeof(rift_request_t)) {
-        /* Return the errno and let the resource-manager library send the
-           error reply. Passing a *positive* errno as the MsgReply() status
-           would look like a byte count to the client, and write() would
-           report a successful write of 22 bytes instead of failing. */
-        return EINVAL;
-    }
-    req = (const rift_request_t *)((const unsigned char *)(msg->i + 1));
+    (void)req;
 
     /* Simulate waiting for device data while this worker stays occupied. */
     sleep_ns(g_block_ns);
 
-    /* For an _IO_WRITE reply the MsgReply status must be the number of bytes
-       written, so report the accepted request length. */
-    MsgReply(ctp->rcvid, nbytes, NULL, 0);
-    return _RESMGR_NOREPLY;
+    /* Tell the resource-manager library how many bytes were written; it sends
+       the reply on our behalf and the client's write() returns that count. */
+    _IO_SET_WRITE_NBYTES(ctp, nbytes);
+    return EOK;
 }
 
 /* ------------------------------------------------------------------ */
@@ -146,22 +164,15 @@ static void *completion_worker(void *arg)
     return NULL;
 }
 
-static int deferred_handler(resmgr_context_t *ctp, io_write_t *msg)
+static int deferred_handler(resmgr_context_t *ctp, const rift_request_t *req,
+                            uint32_t nbytes)
 {
-    int nbytes = msg->i.nbytes;
-    const rift_request_t *req;
     pending_request_t pending;
-
-    if (nbytes < (int)sizeof(rift_request_t)) {
-        /* Let the library send the error reply -- see blocking_handler(). */
-        return EINVAL;
-    }
-    req = (const rift_request_t *)((const unsigned char *)(msg->i + 1));
 
     pending.rcvid       = ctp->rcvid;   /* 1. save the receive id */
     pending.op_id       = req->op_id;
     pending.client_seq  = req->client_seq;
-    pending.nbytes      = (uint32_t)nbytes;
+    pending.nbytes      = nbytes;
     pending.received_ns = now_ns();
 
     /* 2. place the pending operation in the thread-safe queue */
@@ -180,13 +191,38 @@ static int deferred_handler(resmgr_context_t *ctp, io_write_t *msg)
 /* I/O handlers                                                        */
 /* ------------------------------------------------------------------ */
 
-static int io_write_handler(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb)
+static int io_write_handler(resmgr_context_t *ctp, io_write_t *msg,
+                            RESMGR_OCB_T *ocb)
 {
-    int nonblock = 0;
-    int status;
+    int    nonblock = 0;
+    int    status;
+    size_t nbytes;
+    size_t avail;
+    rift_request_t req;
 
+    /* Verify the client opened the resource for writing and that the
+       message is well formed. On failure the errno is returned directly and
+       the library turns it into a failed reply for the client. */
     if ((status = iofunc_write_verify(ctp, msg, ocb, &nonblock)) != EOK) {
         return status;
+    }
+
+    /* Only a plain write() is supported; pwrite()-style xtypes carry an
+       offset header RIFT has no use for. */
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) {
+        return ENOSYS;
+    }
+
+    nbytes = _IO_WRITE_GET_NBYTES(msg);
+
+    /* Reject a write that claims more data than the client actually sent.
+       ctp->info.srcmsglen is the length of the message as it arrived. */
+    if ((size_t)ctp->info.srcmsglen < (size_t)ctp->offset + sizeof(msg->i)) {
+        return EBADMSG;
+    }
+    avail = (size_t)ctp->info.srcmsglen - (size_t)ctp->offset - sizeof(msg->i);
+    if (nbytes > avail) {
+        return EBADMSG;
     }
 
     if (nonblock) {
@@ -195,13 +231,26 @@ static int io_write_handler(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T
         return EAGAIN;
     }
 
-    if (g_resmgr_mode == MODE_DEFERRED) {
-        return deferred_handler(ctp, msg);
+    if (nbytes < sizeof(rift_request_t)) {
+        /* Malformed request payload: report EINVAL to the client. */
+        return EINVAL;
     }
-    return blocking_handler(ctp, msg);
+
+    /* Copy the payload out of the receive buffer. The resource-manager
+       library is not required to have the whole message resident, so the
+       documented way to obtain the data is resmgr_msgget(). */
+    if (resmgr_msgget(ctp, &req, sizeof req, sizeof(msg->i)) == -1) {
+        return errno;
+    }
+
+    if (g_resmgr_mode == MODE_DEFERRED) {
+        return deferred_handler(ctp, &req, (uint32_t)nbytes);
+    }
+    return blocking_handler(ctp, &req, (uint32_t)nbytes);
 }
 
-static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb)
+static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg,
+                           RESMGR_OCB_T *ocb)
 {
     int nonblock = 0;
     int status;
@@ -210,40 +259,11 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
         return status;
     }
 
-    /* This resource manager is write-driven: there is no queued read data. */
-    return 0;
-}
-
-static int io_open_handler(resmgr_context_t *ctp, io_open_t *msg, RESMGR_OCB_T *ocb)
-{
-    int status;
-
-    if ((status = iofunc_open_default(ctp, msg, ocb, NULL)) != EOK) {
-        return status;
-    }
+    /* This resource manager is write-driven: there is no queued read data.
+       ctp->status is zeroed before the handler runs, so the client sees a
+       clean end-of-file. */
     return EOK;
 }
-
-static int io_unlink_handler(resmgr_context_t *ctp, io_unlink_t *msg, RESMGR_OCB_T *ocb)
-{
-    return iofunc_unlink_default(ctp, msg, ocb, NULL);
-}
-
-static iofunc_funcs_t resmgr_io_funcs = {
-    _RESMGR_IO_NFUNCS,
-    io_open_handler,
-    NULL,               /* close_ocb */
-    NULL,               /* stat */
-    io_read_handler,
-    io_write_handler,
-    NULL,               /* lseek */
-    io_unlink_handler,
-};
-
-static iofunc_connect_t resmgr_connect_funcs = {
-    _RESMGR_CONNECT_NFUNCS,
-    io_open_handler,
-};
 
 /* ------------------------------------------------------------------ */
 /* Main                                                                */
@@ -256,8 +276,35 @@ static void usage(const char *argv0)
         "          [-x maximum] [-p priority] [-s stack_bytes]\n"
         "          [-b block_ns] [-d device_ns]\n"
         "  mode 0 = blocking (Version A, faulty baseline)\n"
-        "  mode 1 = deferred (Version B, corrected design)\n",
+        "  mode 1 = deferred (Version B, corrected design)\n"
+        "  priority 0 = inherit the default worker scheduling policy\n",
         argv0);
+}
+
+static int setup_worker_attr(void)
+{
+    struct sched_param sp;
+
+    if (pthread_attr_init(&worker_attr) != 0) {
+        return -1;
+    }
+    worker_attr_ready = 1;
+
+    if (g_worker_stack_size > 0) {
+        pthread_attr_setstacksize(&worker_attr, g_worker_stack_size);
+    }
+
+    /* An explicit priority is opt-in. QNX threads are fixed-priority by
+       default, but forcing SCHED_FIFO on an unprivileged process can make
+       pthread_create() fail, so it is only applied when asked for. */
+    if (g_worker_priority > 0) {
+        memset(&sp, 0, sizeof sp);
+        sp.sched_priority = g_worker_priority;
+        pthread_attr_setinheritsched(&worker_attr, PTHREAD_EXPLICIT_SCHED);
+        pthread_attr_setschedpolicy(&worker_attr, SCHED_FIFO);
+        pthread_attr_setschedparam(&worker_attr, &sp);
+    }
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -293,6 +340,15 @@ int main(int argc, char **argv)
         fprintf(stderr, "rift_resmgr: require lo_water <= hi_water <= maximum\n");
         return EXIT_FAILURE;
     }
+    if (g_maximum > 65535 || g_hi_water > 65535 ||
+        g_increment > 65535 || g_lo_water > 65535) {
+        fprintf(stderr, "rift_resmgr: pool attributes must fit in unsigned short\n");
+        return EXIT_FAILURE;
+    }
+    if (g_block_ns < 0 || g_device_ns < 0) {
+        fprintf(stderr, "rift_resmgr: simulated latencies must not be negative\n");
+        return EXIT_FAILURE;
+    }
 
     dpp = dispatch_create();
     if (dpp == NULL) {
@@ -300,15 +356,28 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    /* Register the resource manager in the pathname space so clients can
-       open("/dev/rift_resmgr"). */
+    /* Resource-manager attributes. msg_max_size must hold the _IO_WRITE
+       header plus one request payload. */
     memset(&rattr, 0, sizeof rattr);
     rattr.flags        = 0;
     rattr.nparts_max   = 2;
     rattr.msg_max_size = 8192;
 
+    /* POSIX-layer defaults for every message the resource manager does not
+       implement itself, then override the two handlers RIFT replaces. */
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_funcs,
+                     _RESMGR_IO_NFUNCS, &io_funcs);
+    io_funcs.read  = io_read_handler;
+    io_funcs.write = io_write_handler;
+
+    /* Per-name attributes for the device. The POSIX layer binds these into
+       the Open Control Block when the client opens the path. */
+    iofunc_attr_init(&iofunc_attr, S_IFCHR | 0666, 0, 0);
+
+    /* Register the resource manager in the pathname space so clients can
+       open("/dev/rift_resmgr"). */
     if (resmgr_attach(dpp, &rattr, RESMGR_PATH, _FTYPE_ANY, 0,
-                       &resmgr_connect_funcs, &resmgr_io_funcs, NULL) == -1) {
+                       &connect_funcs, &io_funcs, &iofunc_attr) == -1) {
         fprintf(stderr, "rift_resmgr: resmgr_attach(%s) failed: %s\n",
                 RESMGR_PATH, strerror(errno));
         return EXIT_FAILURE;
@@ -326,19 +395,29 @@ int main(int argc, char **argv)
         g_completion_started = 1;
     }
 
+    setup_worker_attr();
+
     /* Worker pool. The attributes are the subject of the experiment: the
        baseline runs with a deliberately constrained pool. */
     memset(&pool_attr, 0, sizeof pool_attr);
     pool_attr.handle        = dpp;
-    pool_attr.context_alloc = dispatch_context_alloc;
-    pool_attr.context_free  = dispatch_context_free;
-    pool_attr.block_func    = dispatch_block;
-    pool_attr.unblock_func  = dispatch_unblock;
-    pool_attr.handler_func  = dispatch_handler;
-    pool_attr.lo_water      = g_lo_water;
-    pool_attr.increment     = g_increment;
-    pool_attr.hi_water      = g_hi_water;
-    pool_attr.maximum       = g_maximum;
+    /* The dispatch context allocator is used together with the POSIX layer,
+       exactly as in the QNX SDP 8.0 thread_pool_create() reference example.
+       The casts bridge THREAD_POOL_PARAM_T (resmgr_context_t) and
+       dispatch_context_t. */
+    pool_attr.context_alloc = (void *)dispatch_context_alloc;
+    pool_attr.context_free  = (void *)dispatch_context_free;
+    pool_attr.block_func    = (void *)dispatch_block;
+    pool_attr.unblock_func  = (void *)dispatch_unblock;
+    pool_attr.handler_func  = (void *)dispatch_handler;
+    pool_attr.lo_water      = (unsigned short)g_lo_water;
+    pool_attr.increment     = (unsigned short)g_increment;
+    pool_attr.hi_water      = (unsigned short)g_hi_water;
+    pool_attr.maximum       = (unsigned short)g_maximum;
+    pool_attr.tid_name      = "rift_resmgr";
+    if (worker_attr_ready) {
+        pool_attr.attr = &worker_attr;
+    }
 
     pool = thread_pool_create(&pool_attr, POOL_FLAG_EXIT_SELF);
     if (pool == NULL) {
@@ -353,9 +432,11 @@ int main(int argc, char **argv)
         g_lo_water, g_increment, g_hi_water, g_maximum, g_block_ns, g_device_ns);
     fflush(stderr);
 
-    /* Serve requests. Does not return on success. */
+    /* Serve requests. With POOL_FLAG_EXIT_SELF this call does not return: the
+       calling thread exits and the pool's workers keep serving requests. */
     thread_pool_start(pool);
 
+    /* Only reached if POOL_FLAG_EXIT_SELF is not in effect. */
     if (g_completion_started) {
         request_queue_shutdown(&g_pending);
     }

@@ -1,16 +1,24 @@
 name: Build QNX 8.0 target
 
-# Compiles the QNX target binaries (rift_resmgr, rift_resmgr_deferred,
+# Compiles the RIFT-QNX target binaries (rift_resmgr, rift_resmgr_deferred,
 # load_client, workload_controller) with qcc -Vgcc_ntox86_64 from QNX SDP 8.0
 # installed headlessly in the runner, following QNX's documented CI recipe
-# ("Setting up QNX build pipelines in open-source repositories").
+# ("Setting up QNX build pipelines in open-source repositories", QNX, Nov 2026).
+#
+# This is the zero-local-download path to a real QNX 8.0 compile: the SDP is
+# installed on the GitHub runner, so nothing multi-gigabyte is downloaded to
+# the contributor's machine.
 #
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
 #   QNX_USER      myQNX account email
 #   QNX_PASSWORD  myQNX password
-#   QNX_LICENSE   deployed non-commercial licence key (License Manager)
-# Secrets are passed to the QNX Software Center CLI via an options file and
-# QSC logs are scrubbed before any artefact is uploaded.
+#   QNX_LICENSE   deployed non-commercial licence key (myQNX License Manager:
+#                 Accept, then Deploy -- the key is only shown after that)
+#
+# Credentials are passed to the QNX Software Center CLI through an options
+# file (@file), because the CLI writes a command-line password to its own log
+# in cleartext. Every line of Software Center output is scrubbed before it is
+# printed, and the licence activation is released when the job ends.
 
 on:
   workflow_dispatch:
@@ -20,14 +28,23 @@ on:
       - 'qnx/target/**'
       - '.github/workflows/build-qnx80.yml'
 
-jobs:
-  build:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
+permissions:
+  contents: read
 
-      - name: Fail early if QNX secrets are missing
+concurrency:
+  group: qnx80-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Check QNX secrets
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Report whether the QNX 8.0 build can run
+        id: check
         env:
           QNX_USER: ${{ secrets.QNX_USER }}
           QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
@@ -38,64 +55,144 @@ jobs:
           [ -n "$QNX_PASSWORD" ] || missing="$missing QNX_PASSWORD"
           [ -n "$QNX_LICENSE" ] || missing="$missing QNX_LICENSE"
           if [ -n "$missing" ]; then
-            echo "::error::Missing repository secrets:$missing"
+            # Skip rather than fail: the repository is public and a red X on
+            # every push would be misleading while the licence is being set up.
+            echo "::notice::QNX 8.0 build skipped -- missing repository secrets:$missing"
             echo "Add them under Settings -> Secrets and variables -> Actions."
-            exit 1
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "All three QNX secrets are present."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Download QNX Software Center (Linux)
-        env:
-          QNX_USER: ${{ secrets.QNX_USER }}
-          QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
-        run: |
-          mkdir -p ~/.qnx
-          curl -s --cookie-jar ~/.qnx/myqnxcookies.auth \
-            --form "userlogin=$QNX_USER" --form "password=$QNX_PASSWORD" \
-            -X POST https://www.qnx.com/account/login.html > /tmp/login_response.html
-          curl -s -L --cookie ~/.qnx/myqnxcookies.auth \
-            "https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run" \
-            -o ~/qnx-setup.run
-          chmod +x ~/qnx-setup.run
-          file ~/qnx-setup.run
-          ~/qnx-setup.run force-override disable-auto-start agree-to-license-terms ~/qnx
-          test -x ~/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt
+  build:
+    name: Build for QNX 8.0 (x86_64)
+    needs: preflight
+    if: needs.preflight.outputs.should_build == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      QNX_USER: ${{ secrets.QNX_USER }}
+      QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
+      QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
+      QSC_URL: https://qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run
+      QNX_INSTALL: ${{ github.workspace }}/qnx800
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Activate licence and install SDP 8.0
-        env:
-          QNX_USER: ${{ secrets.QNX_USER }}
-          QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
-          QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
+      - name: Install the QNX Software Center (headless)
         run: |
-          CLT=~/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt
+          set -euo pipefail
+          # The activated licence lives in $HOME/.qnx. $HOME is never changed
+          # in this workflow: qcc and traceprinter read the licence from
+          # $HOME/.qnx/license.
+          mkdir -p "$HOME/.qnx"
+          JAR="$HOME/.qnx/myqnxcookies.auth"
+          # --form-string (not -F) so a password containing @ or < is sent
+          # literally rather than being treated as a form file or a URI.
+          curl -sS -c "$JAR" -b "$JAR" \
+               --form-string "userlogin=$QNX_USER" \
+               --form-string "password=$QNX_PASSWORD" \
+               https://qnx.com/account/login.html > /dev/null
+          curl -sS -L --retry 4 --retry-all-errors -C - -b "$JAR" \
+               -o "$HOME/qnx-setup.run" "$QSC_URL"
+          # A failed login returns an HTML page, not an installer.
+          if ! file "$HOME/qnx-setup.run" | grep -qiE 'ELF|executable'; then
+            echo "::error::the Software Center download did not return an executable -- the myQNX login probably failed"
+            exit 1
+          fi
+          chmod +x "$HOME/qnx-setup.run"
+          "$HOME/qnx-setup.run" force-override disable-auto-start \
+              agree-to-license-terms "$HOME/qnx"
+          test -x "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
+          echo "QNX Software Center installed."
+
+      - name: Activate the licence and install the SDP 8.0 baseline
+        run: |
+          set -euo pipefail
+          CLT="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
+          SCRUB="python3 qnx/target/scripts/scrub_qnx_log.py"
+          OPTS="$RUNNER_TEMP/qsc-opts.txt"
+
+          # One argument per line; the Software Center reads this file with
+          # @file and does NOT log the password in cleartext.
           umask 077
-          printf -- '-myqnx.user=%s\n-myqnx.password=%s\n' "$QNX_USER" "$QNX_PASSWORD" > /tmp/qsc-opts.txt
-          # Newer accounts: sync + activate before adding the key. Tolerate
-          # failure here; addLicenseKey below is the authoritative step.
-          "$CLT" @/tmp/qsc-opts.txt -syncLicenseKeys -activateAll || true
-          "$CLT" @/tmp/qsc-opts.txt -addLicenseKey "$QNX_LICENSE"
-          "$CLT" @/tmp/qsc-opts.txt -mirrorBaseline qnx800
-          "$CLT" @/tmp/qsc-opts.txt -cleanInstall -mirrorBaseline qnx800 \
-            -installBaseline com.qnx.qnx800 -destination ~/qnx800
-          rm -f /tmp/qsc-opts.txt
-          # QSC logs can contain credentials: scrub before anything is uploaded.
-          rm -rf ~/.qnx/swupdate/.metadata/.log ~/.qnx/myqnxcookies.auth
-          test -e ~/qnx800/qnxsdp-env.sh
+          printf -- '-myqnx.user=%s\n-myqnx.password=%s\n' \
+              "$QNX_USER" "$QNX_PASSWORD" > "$OPTS"
 
-      - name: Record toolchain versions
+          # -syncLicenseKeys pulls the keys deployed to the account.
+          # -activateAll activates the ones that need remote activation.
+          # A QNX Everywhere licence may not be registered yet, so a failure
+          # here is not fatal: -addLicenseKey below is the authoritative step.
+          echo "--- synchronising licence keys ---"
+          "$CLT" @"$OPTS" -syncLicenseKeys -activateAll 2>&1 | "$SCRUB" || true
+          echo "--- listing licence keys ---"
+          "$CLT" @"$OPTS" -listLicenseKeys 2>&1 | "$SCRUB" || true
+
+          echo "--- adding the licence key ---"
+          "$CLT" @"$OPTS" -addLicenseKey "$QNX_LICENSE" 2>&1 | "$SCRUB" || true
+          "$CLT" @"$OPTS" -activateAll 2>&1 | "$SCRUB" || true
+
+          echo "--- mirroring the qnx800 baseline ---"
+          "$CLT" @"$OPTS" -mirrorBaseline qnx800 2>&1 | "$SCRUB" || true
+
+          # Install the baseline. If the installer reports a licence key that
+          # is not activated, add that key and try again.
+          installed=0
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/qsc-install-$attempt.log"
+            if "$CLT" @"$OPTS" -cleanInstall -mirrorBaseline qnx800 \
+                 -installBaseline com.qnx.qnx800 -destination "$QNX_INSTALL" \
+                 > "$log" 2>&1; then
+              "$SCRUB" < "$log"
+              installed=1
+              break
+            fi
+            "$SCRUB" < "$log" | tail -40
+            key="$(grep -oiE '[0-9A-Za-z]{4,6}(-[0-9A-Za-z]{4,6}){3,5}' "$log" \
+                   | head -1 || true)"
+            if [ -n "$key" ] && [ "$attempt" -lt 3 ]; then
+              echo "::notice::activating the licence key named by the installer"
+              "$CLT" @"$OPTS" -addLicenseKey "$key" > /dev/null 2>&1 || true
+              "$CLT" @"$OPTS" -activateAll > /dev/null 2>&1 || true
+              continue
+            fi
+            break
+          done
+          if [ "$installed" -ne 1 ]; then
+            echo "::error::could not install the QNX SDP 8.0 baseline"
+            exit 1
+          fi
+          test -e "$QNX_INSTALL/qnxsdp-env.sh"
+          echo "QNX SDP 8.0 installed at $QNX_INSTALL"
+
+      - name: Record the toolchain and host versions
         run: |
-          set +e
-          . ~/qnx800/qnxsdp-env.sh
+          set -uo pipefail
+          . "$QNX_INSTALL/qnxsdp-env.sh"
           {
-            echo "=== qcc -V ==="; qcc -V 2>&1 | head -20
-            echo "=== qcc -Vgcc_ntox86_64 (version probe) ==="
+            echo "=== build date (UTC) ==="
+            date -u +%Y-%m-%dT%H:%M:%SZ
+            echo "=== host ==="
+            uname -a
+            (lsb_release -d 2>/dev/null || cat /etc/os-release | head -2)
+            echo "=== qcc -V ==="
+            qcc -V 2>&1 | head -20
+            echo "=== qcc -Vgcc_ntox86_64 ==="
+            qcc -Vgcc_ntox86_64 2>&1 | head -20 || true
+            echo "=== target toolchain probe ==="
             echo 'int main(void){return 42;}' > /tmp/probe.c
             qcc -Vgcc_ntox86_64 -o /tmp/probe /tmp/probe.c 2>&1 && file /tmp/probe
-            echo "=== host ==="; uname -a; lsb_release -d 2>/dev/null || cat /etc/os-release | head -2
-          } | tee build-info.txt
+            echo "=== SDP directory ==="
+            ls -1 "$QNX_INSTALL" | head -20
+            echo "=== qemu ==="
+            (qemu-system-x86_64 --version 2>&1 | head -2) || echo "qemu not installed on this runner"
+          } 2>&1 | tee build-info.txt
 
-      - name: Build QNX target binaries
+      - name: Build the QNX target binaries
         run: |
-          . ~/qnx800/qnxsdp-env.sh
+          set -euo pipefail
+          . "$QNX_INSTALL/qnxsdp-env.sh"
           make -C qnx/target/resource_manager all
           make -C qnx/target/clients all
           file qnx/target/resource_manager/rift_resmgr \
@@ -107,7 +204,27 @@ jobs:
                     qnx/target/clients/load_client \
                     qnx/target/clients/workload_controller | tee SHA256SUMS
 
-      - name: Upload QNX binaries
+      - name: Prove the two resource-manager variants are different
+        run: |
+          set -euo pipefail
+          # The whole point of the project is that the corrected binary
+          # behaves differently from the faulty baseline. A shared object
+          # file would make them byte-identical and silently void the
+          # comparison, so it is checked here rather than assumed.
+          blocking="$(sha256sum qnx/target/resource_manager/rift_resmgr | cut -d' ' -f1)"
+          deferred="$(sha256sum qnx/target/resource_manager/rift_resmgr_deferred | cut -d' ' -f1)"
+          echo "rift_resmgr          $blocking"
+          echo "rift_resmgr_deferred $deferred"
+          if [ "$blocking" = "$deferred" ]; then
+            echo "::error::the blocking and deferred resource managers are byte-identical -- the variants share their object files"
+            exit 1
+          fi
+          echo "The two variants differ, as they must."
+
+      - name: Run the host test suite
+        run: python3 qnx/tests/run_all.py
+
+      - name: Upload the QNX binaries
         uses: actions/upload-artifact@v4
         with:
           name: rift-qnx80-binaries
@@ -120,3 +237,19 @@ jobs:
             binaries-info.txt
             SHA256SUMS
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Release the QNX licence activation
+        if: always()
+        run: |
+          # Deactivate the keys this runner holds so the account's activation
+          # slots are not consumed by a finished CI job.
+          CLT="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
+          OPTS="$RUNNER_TEMP/qsc-opts.txt"
+          if [ -x "$CLT" ] && [ -f "$OPTS" ]; then
+            "$CLT" @"$OPTS" -deactivateAll > /dev/null 2>&1 || true
+          fi
+          rm -f "$OPTS"
+          # The Software Center logs the credentials; remove them before the
+          # runner is discarded.
+          rm -rf "$HOME/.qnx/swupdate/.metadata/.log" "$HOME/.qnx/myqnxcookies.auth"

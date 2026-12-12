@@ -8,6 +8,12 @@
 # This Makefile targets x86_64 QNX; on a host without QNX SDP it reports the
 # missing toolchain rather than silently producing a bad binary.
 #
+# IMPORTANT -- the two variants differ only by -DDEFAULT_MODE, so each one
+# compiles its own copy of the shared sources into a per-variant object
+# directory. If the variants shared a .o file, the -DDEFAULT_MODE of
+# whichever variant happened to be built first would leak into the other and
+# both binaries would silently contain the same default handler mode.
+#
 
 CC = qcc -Vgcc_ntox86_64
 
@@ -17,7 +23,10 @@ LDFLAGS += -lsocket
 TARGETS = rift_resmgr rift_resmgr_deferred
 
 COMMON_SRCS = src/resmgr_main.c src/request_queue.c
-COMMON_OBJS = $(COMMON_SRCS:.c=.o)
+
+# One object set per variant. Never share these between targets.
+BLOCKING_OBJS = obj/blocking/resmgr_main.o obj/blocking/request_queue.o
+DEFERRED_OBJS = obj/deferred/resmgr_main.o obj/deferred/request_queue.o
 
 .PHONY: all clean block defer check-toolchain
 
@@ -31,21 +40,24 @@ check-toolchain:
 	fi
 
 # Version A: blocking handler (the faulty baseline).
-rift_resmgr: CFLAGS += -DDEFAULT_MODE=MODE_BLOCKING
-rift_resmgr: $(COMMON_OBJS)
-	$(CC) $(LDFLAGS) -o $@ $(COMMON_OBJS)
+rift_resmgr: $(BLOCKING_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(BLOCKING_OBJS)
 
 # Version B: deferred reply (the corrected design).
-rift_resmgr_deferred: CFLAGS += -DDEFAULT_MODE=MODE_DEFERRED
-rift_resmgr_deferred: $(COMMON_OBJS)
-	$(CC) $(LDFLAGS) -o $@ $(COMMON_OBJS)
+rift_resmgr_deferred: $(DEFERRED_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(DEFERRED_OBJS)
 
-%.o: %.c
-	$(CC) $(CFLAGS) -c $< -o $@
+obj/blocking/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DDEFAULT_MODE=MODE_BLOCKING -c $< -o $@
+
+obj/deferred/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DDEFAULT_MODE=MODE_DEFERRED -c $< -o $@
 
 block: all
 
 defer: all
 
 clean:
-	rm -f $(COMMON_OBJS) $(TARGETS)
+	rm -rf obj $(TARGETS)

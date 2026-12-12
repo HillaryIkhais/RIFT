@@ -3,7 +3,13 @@
 #define RESMGR_MAIN_H
 
 #include <stdint.h>
+
+/* Include order is mandatory on QNX (QNX SDP 8.0 library reference):
+ *   <sys/iofunc.h> before <sys/resmgr.h>  -> RESMGR_OCB_T is defined correctly
+ *   <sys/resmgr.h> before <sys/dispatch.h> -> THREAD_POOL_PARAM_T is correct
+ */
 #include <sys/iofunc.h>
+#include <sys/resmgr.h>
 #include <sys/dispatch.h>
 
 /* Pathname registered with resmgr_attach(); clients open() this path. */
@@ -24,7 +30,10 @@ enum resmgr_mode {
 #define DEFAULT_INCREMENT       1
 #define DEFAULT_HI_WATER        4
 #define DEFAULT_MAXIMUM         4
-#define DEFAULT_WORKER_PRIORITY 10
+/* 0 means "inherit the default worker scheduling policy". An explicit
+ * priority is opt-in because forcing SCHED_FIFO on an unprivileged process
+ * makes pthread_create() fail. */
+#define DEFAULT_WORKER_PRIORITY 0
 #define DEFAULT_WORKER_STACK_SIZE (512u * 1024u)
 
 /* Simulated device latencies, in nanoseconds. */

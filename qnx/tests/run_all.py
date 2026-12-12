@@ -26,6 +26,7 @@ SUITES = [
     ("CLI contract", os.path.join(HERE, "test_cli.py")),
     ("capture pipeline", os.path.join(HERE, "test_pipeline.py")),
     ("QEMU replay transport", os.path.join(HERE, "test_qemu_replay.py")),
+    ("QNX target contract", os.path.join(HERE, "test_target_contract.py")),
 ]
 
 # Each Python suite prints "<name>: N/N pass"; the C suite prints

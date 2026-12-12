@@ -344,6 +344,7 @@ class CaptureResult:
     pidinfo_path: Optional[str] = None
     commands: List[Dict[str, Any]] = field(default_factory=list)
     scenario: Dict[str, Any] = field(default_factory=dict)
+    details: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -357,6 +358,7 @@ class CaptureResult:
             "pidinfo_path": self.pidinfo_path,
             "commands": list(self.commands),
             "scenario": dict(self.scenario),
+            "details": dict(self.details),
         }
 
 
@@ -406,6 +408,50 @@ class QnxTargetRunner:
                 )
 
     # ---- capture ----
+    def _normalize_trace_on_host(
+        self, kev_path: str, out_path: str
+    ) -> Optional[str]:
+        """Run the host's `traceprinter` on a raw .kev file.
+
+        QNX's traceprinter checks for a valid QNX licence key before it does
+        anything, so a target that has no activated licence cannot normalize
+        its own trace. The SDP development host that drives the target does
+        have an activated licence, so the normalization is done there.
+
+        Returns the output path on success, None otherwise. Never raises: a
+        missing traceprinter is an environment condition that the caller
+        turns into a clear error message.
+        """
+        printer = shutil.which("traceprinter")
+        if not printer:
+            return None
+        if not os.path.exists(kev_path):
+            return None
+
+        attempts = (
+            [printer, "-f", kev_path, "-o", out_path],
+            [printer, "-f", kev_path],
+        )
+        for cmd in attempts:
+            try:
+                proc = subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=300,
+                )
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if cmd[-1] == out_path:
+                # "-o out_file" mode: the utility wrote the file itself.
+                if proc.returncode == 0 and os.path.exists(out_path) \
+                        and os.path.getsize(out_path) > 0:
+                    return out_path
+            else:
+                # stdout mode: the utility printed the trace.
+                if proc.returncode == 0 and proc.stdout:
+                    with open(out_path, "w") as fh:
+                        fh.write(proc.stdout)
+                    return out_path
+        return None
+
     def capture_scenario(
         self,
         scenario: Dict[str, Any],
@@ -472,10 +518,34 @@ class QnxTargetRunner:
             result.commands.append(fetch.to_dict())
             if fetch.ok and os.path.exists(local_path):
                 setattr(result, attr, local_path)
-            elif key in ("trace_kev", "trace_text"):
+            elif key == "trace_kev":
                 result.error = result.error or (
                     f"could not retrieve {key} from the target: "
                     f"{fetch.error or fetch.stderr.strip()[:300]}"
+                )
+            elif key == "trace_text":
+                # traceprinter checks for a valid QNX licence key before it
+                # does anything, so a target without an activated licence
+                # cannot normalize its own trace. That is expected, not a
+                # capture failure: the raw .kev is normalized on the host
+                # below, where the SDP licence is activated.
+                result.details["target_trace_text_missing"] = (
+                    fetch.error or fetch.stderr.strip()[:300]
+                )
+
+        # Host-side normalization fallback: the SDP host that drives the
+        # target has an activated licence, so traceprinter can be run here on
+        # the raw .kev retrieved from the target.
+        if not result.trace_text_path and result.trace_kev_path:
+            normalized = self._normalize_trace_on_host(
+                result.trace_kev_path, os.path.join(run_dir, "trace.traceprinter.txt")
+            )
+            if normalized:
+                result.trace_text_path = normalized
+            else:
+                result.error = result.error or (
+                    "no normalized trace was retrieved and the host could not "
+                    "run traceprinter on the raw .kev"
                 )
 
         if not result.trace_text_path:

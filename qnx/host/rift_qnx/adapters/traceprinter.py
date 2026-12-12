@@ -27,10 +27,15 @@ than guessed:
     analysis layer then refuses to issue budget-dependent verdicts instead of
     reporting fabricated durations.
   * Thread-class events carry the actor as ``pid:<n> tid:<n>``.
-  * Communication-class events are ``SMSG`` (send), ``RMSG`` (receive),
-    ``REPLY`` and ``ERROR`` (see the System Analysis Toolkit event table).
+  * Communication-class events are printed by traceprinter as
+    ``SND_MESSAGE`` (send), ``REC_MESSAGE`` (receive), ``REPLY_MESSAGE``
+    and ``MSG_ERROR`` (the System Analysis Toolkit event table). The short
+    spellings ``SMSG`` / ``RMSG`` / ``REPLY`` used by the committed RIFT
+    fixtures are accepted as aliases of the same canonical events.
   * Process names arrive in separate ``PROCESS :PROCCREATE_NAME`` records
-    whose parameters continue on the following lines.
+    whose parameters continue on the following lines (``ppid``, ``pid`` and
+    ``name``). Those continuation lines are indented in some traceprinter
+    versions and flush left in others, so both are accepted.
 
 The parser is deterministic and rejects malformed/incomplete trace data rather
 than synthesizing events. The raw .kev file is always preserved separately;
@@ -195,13 +200,19 @@ _LEGACY_LINE_RE = re.compile(
 
 # Parameters in either "key:value" (real) or "key=value" (fixture) form.
 _PARAM_RE = re.compile(
-    r"\b(pid|tid|rcvid|coid|scoid|chid|name|proc|state)\s*[=:]\s*([^\s,]+)"
+    r"\b(ppid|pid|tid|rcvid|coid|scoid|chid|name|proc|state)\s*[=:]\s*([^\s,]+)"
 )
 
 # Continuation lines of a multi-line PROCESS record:
 #                       pid:100
 #                      name:rift_resmgr
-_CONT_RE = re.compile(r"^\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(\S.*?)\s*$")
+# Some traceprinter versions print these flush left rather than indented, so
+# leading whitespace is optional. Only the known PROCESS parameter names are
+# accepted, so an unrelated line is never mistaken for a continuation.
+_PROCESS_CONT_KEYS = ("ppid", "pid", "name", "proc", "pname")
+_CONT_RE = re.compile(
+    r"^[ \t]*(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*(?P<value>\S.*?)\s*$"
+)
 
 # "CLASS: EVENT" inside a legacy fixture line.
 _CLASS_EVENT_RE = re.compile(r"\b([A-Z_][A-Z0-9_]*)\s*:\s*([A-Z0-9_]+)")
@@ -365,14 +376,17 @@ def parse_traceprinter(text: str, source_file: str = "") -> NormalizedTrace:
 
         params = {k.lower(): v for k, v in _PARAM_RE.findall(params_text)}
 
-        # Multi-line PROCESS records continue on the following indented
-        # lines ("pid:100", "name:rift_resmgr").
+        # Multi-line PROCESS records continue on the following lines
+        # ("ppid:0", "pid:1", "name:./procnto-smp-instr").
         if cls.upper() == "PROCESS":
             while index < total:
                 cont = _CONT_RE.match(lines[index])
                 if not cont or lines[index].lstrip().startswith("t:"):
                     break
-                params.setdefault(cont.group(1).lower(), cont.group(2))
+                key = cont.group("key").lower()
+                if key not in _PROCESS_CONT_KEYS:
+                    break
+                params.setdefault(key, cont.group("value"))
                 index += 1
 
         seen_any_event = True

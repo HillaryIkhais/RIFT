@@ -154,7 +154,7 @@ COMMANDS: Dict[str, Dict[str, object]] = {
         "argv": [sys.executable, "qnx/tests/run_all.py"],
         "headline": (
             "All RIFT-QNX host suites passed",
-            "91 checks passed — one command, no QNX needed",
+            "114 checks passed — one command, no QNX needed",
         ),
     },
     "rm-source": {
@@ -174,16 +174,16 @@ COMMANDS: Dict[str, Dict[str, object]] = {
     },
     "capture-script": {
         "display": (
-            "grep -n 'tracelogger -r\\|traceprinter -f\\|pidinfo -T' "
+            "grep -n 'tracelogger -c\\|traceprinter -f\\|pidin ' "
             "qnx/target/scripts/capture_run.sh"
         ),
         "argv": [
             "grep", "-n",
-            "tracelogger -r\\|traceprinter -f\\|pidinfo -T",
+            "tracelogger -c\\|traceprinter -f\\|pidin ",
             "qnx/target/scripts/capture_run.sh",
         ],
         "headline": (
-            "tracelogger -r",
+            "tracelogger -c",
             "the real QNX 8.0 capture commands, from the Utilities Reference",
         ),
     },
