@@ -56,6 +56,13 @@ Measured on the delivered file after the re-encode: 160.000 s, 4800 frames,
 1920x1080, 30 fps, H.264 + AAC, integrated loudness -14.9 LUFS, true peak
 -1.4 dBTP (ebur128).
 
+**The public upload (https://youtu.be/CIahzNMIFb8) is the pre-correction
+cut.** YouTube cannot replace a video's file, so the upload still shows
+`tracelogger -r ...` in Scene 06 and "91 checks" on the closing card. The
+file in this directory is the corrected cut and is the authoritative one;
+`qnx/docs/DEVPOST_SUBMISSION.md` carries the diff table and a pinned-comment
+text for the upload. No other frame, and no narration, differs.
+
 ## Scenario choice (and a rejected alternative)
 
 The brief suggested the original RIFT incident scenarios (incorrect

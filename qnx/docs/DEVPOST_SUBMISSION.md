@@ -453,6 +453,14 @@ entire QNX 8.0 assurance product:
 - **`qnx/docs/`** — the build-against PRD, the agent instructions with a full
   Real / Real but simplified / Fixture / Not built honesty table, and the
   hero demo.
+- **`.github/workflows/build-qnx80.yml`** — a headless QNX SDP 8.0 install and
+  `qcc -Vgcc_ntox86_64` compile on a GitHub runner, following QNX's own CI
+  recipe, so the real target build needs no multi-gigabyte download on the
+  contributor's machine. Credentials go through an options file, the installer
+  log is scrubbed, the licence activation is released on exit, and the job
+  fails if the two resource-manager variants are byte-identical.
+- **`qnx/codelab/`** — a codelab that takes the reader from `qcc` to a live
+  kernel trace and the deferred-reply correction.
 - **Documentation** — the root `README.md` was restructured to lead with
   RIFT-QNX, and every claim in the QNX documentation carries its evidence.
 
@@ -499,25 +507,60 @@ deferred-reply pattern.
 
 **Uploaded:** https://youtu.be/CIahzNMIFb8 (public, 160 s)
 
+**Two on-screen strings in that upload are stale.** The file in this
+repository is the corrected cut; the upload predates it, and YouTube cannot
+replace a video's file. Nothing else in the film changed.
+
+| Where | In the upload | Corrected in the repo |
+|---|---|---|
+| Scene 06, 2:05–2:24 | `tracelogger -r -w -b 256 -f <file> -F1 -F2 -F7` | `tracelogger -c -w -b 256 -k 8 -f <file> -F1 -F2 -F7` |
+| Closing card, 2:36–2:40 | "91 checks" | "114 checks" |
+
+The command in `qnx/target/scripts/capture_run.sh` and the count reported by
+`python3 qnx/tests/run_all.py` are the authoritative versions, and both are
+regenerable in one command. Paste-ready pinned comment for the upload:
+
+> Two captions in this cut are out of date; the current source is in the
+> repository. The capture command is `tracelogger -c -w -b 256 -k 8 -f
+> "$KEV" -F1 -F2 -F7` (linear mode, not `-r` ring mode), and the host suite is
+> now 114 checks, not 91 — run `python3 qnx/tests/run_all.py`. Everything else
+> in the film, including the fixture labels and the statement that no live QNX
+> SDP/QEMU exists on the recording machine, is unchanged. Corrected cut:
+> `qnx/docs/video/film/RIFT-DEMO.mp4` on branch
+> `qnx/resource-manager-assurance`.
+
 ---
 
 ## Manual steps before submitting
 
-These need a browser and a GitHub account, so they are the submitter's to do:
+Already done (verified through the GitHub API and unauthenticated fetches):
 
-1. **Make the branch the default branch.** GitHub shows the default
-   branch's README on the repository home page, and `git clone` fetches it.
-   The default branch is currently `main`, which does **not** contain the
-   QNX work — a judge who clones the repository would get the original RIFT
-   project and never see RIFT-QNX.
-   *Settings → Branches → Default branch → `qnx/resource-manager-assurance`.*
-   This changes no commits: `main` stays exactly as it is.
-2. **Upload the video to YouTube** and make it public, then paste the link.
-3. **Check the repository About section** shows the MIT licence. The
-   `LICENSE` file is at the root; GitHub detects it, but confirm the
-   "About" panel shows it.
-4. **Set the repository description** to something like
-   `RIFT-QNX — QNX 8.0 resource-manager incident replay & assurance` and add
-   topics (`qnx`, `qnx8`, `resource-manager`, `devtools`, `qnx-everywhere`).
-5. **Re-read the form** for a "How did you improve your project during the
+- [x] **Default branch is `qnx/resource-manager-assurance`**, so the
+  repository home page and a plain `git clone` both land on the QNX work.
+  `main` is untouched at `56dcf66`.
+- [x] **The About panel detects the MIT licence** (`LICENSE` at the root).
+- [x] **Description and topics set**: "RIFT-QNX — QNX 8.0 resource-manager
+  incident replay & assurance: capture, freeze, replay and verify fixes
+  against the original failure."; topics `devtools, hackathon, qnx,
+  qnx-everywhere, qnx8, resource-manager`.
+- [x] **Video is public on YouTube**: https://youtu.be/CIahzNMIFb8 (160 s).
+  Note it is the pre-correction cut — see "Video" above.
+
+Still the submitter's to do:
+
+1. **Add the three QNX secrets** so the real `qcc` compile can run:
+   *Settings → Secrets and variables → Actions → New repository secret* —
+   `QNX_USER`, `QNX_PASSWORD`, `QNX_LICENSE`. The licence key only appears in
+   the myQNX License Manager after **Accept → Deploy**. Then
+   *Actions → Build QNX 8.0 target → Run workflow*. Until then the workflow
+   skips cleanly and reports why.
+2. **Pin the correction comment on the video** (text in "Video" above), since
+   the upload predates the corrected cut.
+3. **Paste the form answers above into Devpost**, in the
+   **Developer Tooling & Host Tools** category, and use the branch URL
+   `https://github.com/HillaryIkhais/RIFT/tree/qnx/resource-manager-assurance`
+   rather than the bare repository URL.
+4. **Re-read the form** for a "How did you improve your project during the
    hackathon?" field and paste the "Significant updates" section above.
+5. **Submit before Dec 15, 2026 2:00 PM EST / 8:00 PM WAT.** The Nov 30 date
+   in the PRD was an internal freeze, not the official deadline.
