@@ -1,0 +1,122 @@
+name: Build QNX 8.0 target
+
+# Compiles the QNX target binaries (rift_resmgr, rift_resmgr_deferred,
+# load_client, workload_controller) with qcc -Vgcc_ntox86_64 from QNX SDP 8.0
+# installed headlessly in the runner, following QNX's documented CI recipe
+# ("Setting up QNX build pipelines in open-source repositories").
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   QNX_USER      myQNX account email
+#   QNX_PASSWORD  myQNX password
+#   QNX_LICENSE   deployed non-commercial licence key (License Manager)
+# Secrets are passed to the QNX Software Center CLI via an options file and
+# QSC logs are scrubbed before any artefact is uploaded.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [qnx/resource-manager-assurance]
+    paths:
+      - 'qnx/target/**'
+      - '.github/workflows/build-qnx80.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fail early if QNX secrets are missing
+        env:
+          QNX_USER: ${{ secrets.QNX_USER }}
+          QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
+          QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
+        run: |
+          missing=""
+          [ -n "$QNX_USER" ] || missing="$missing QNX_USER"
+          [ -n "$QNX_PASSWORD" ] || missing="$missing QNX_PASSWORD"
+          [ -n "$QNX_LICENSE" ] || missing="$missing QNX_LICENSE"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            echo "Add them under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Download QNX Software Center (Linux)
+        env:
+          QNX_USER: ${{ secrets.QNX_USER }}
+          QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
+        run: |
+          mkdir -p ~/.qnx
+          curl -s --cookie-jar ~/.qnx/myqnxcookies.auth \
+            --form "userlogin=$QNX_USER" --form "password=$QNX_PASSWORD" \
+            -X POST https://www.qnx.com/account/login.html > /tmp/login_response.html
+          curl -s -L --cookie ~/.qnx/myqnxcookies.auth \
+            "https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run" \
+            -o ~/qnx-setup.run
+          chmod +x ~/qnx-setup.run
+          file ~/qnx-setup.run
+          ~/qnx-setup.run force-override disable-auto-start agree-to-license-terms ~/qnx
+          test -x ~/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt
+
+      - name: Activate licence and install SDP 8.0
+        env:
+          QNX_USER: ${{ secrets.QNX_USER }}
+          QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
+          QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
+        run: |
+          CLT=~/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt
+          umask 077
+          printf -- '-myqnx.user=%s\n-myqnx.password=%s\n' "$QNX_USER" "$QNX_PASSWORD" > /tmp/qsc-opts.txt
+          # Newer accounts: sync + activate before adding the key. Tolerate
+          # failure here; addLicenseKey below is the authoritative step.
+          "$CLT" @/tmp/qsc-opts.txt -syncLicenseKeys -activateAll || true
+          "$CLT" @/tmp/qsc-opts.txt -addLicenseKey "$QNX_LICENSE"
+          "$CLT" @/tmp/qsc-opts.txt -mirrorBaseline qnx800
+          "$CLT" @/tmp/qsc-opts.txt -cleanInstall -mirrorBaseline qnx800 \
+            -installBaseline com.qnx.qnx800 -destination ~/qnx800
+          rm -f /tmp/qsc-opts.txt
+          # QSC logs can contain credentials: scrub before anything is uploaded.
+          rm -rf ~/.qnx/swupdate/.metadata/.log ~/.qnx/myqnxcookies.auth
+          test -e ~/qnx800/qnxsdp-env.sh
+
+      - name: Record toolchain versions
+        run: |
+          set +e
+          . ~/qnx800/qnxsdp-env.sh
+          {
+            echo "=== qcc -V ==="; qcc -V 2>&1 | head -20
+            echo "=== qcc -Vgcc_ntox86_64 (version probe) ==="
+            echo 'int main(void){return 42;}' > /tmp/probe.c
+            qcc -Vgcc_ntox86_64 -o /tmp/probe /tmp/probe.c 2>&1 && file /tmp/probe
+            echo "=== host ==="; uname -a; lsb_release -d 2>/dev/null || cat /etc/os-release | head -2
+          } | tee build-info.txt
+
+      - name: Build QNX target binaries
+        run: |
+          . ~/qnx800/qnxsdp-env.sh
+          make -C qnx/target/resource_manager all
+          make -C qnx/target/clients all
+          file qnx/target/resource_manager/rift_resmgr \
+               qnx/target/resource_manager/rift_resmgr_deferred \
+               qnx/target/clients/load_client \
+               qnx/target/clients/workload_controller | tee binaries-info.txt
+          sha256sum qnx/target/resource_manager/rift_resmgr \
+                    qnx/target/resource_manager/rift_resmgr_deferred \
+                    qnx/target/clients/load_client \
+                    qnx/target/clients/workload_controller | tee SHA256SUMS
+
+      - name: Upload QNX binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: rift-qnx80-binaries
+          path: |
+            qnx/target/resource_manager/rift_resmgr
+            qnx/target/resource_manager/rift_resmgr_deferred
+            qnx/target/clients/load_client
+            qnx/target/clients/workload_controller
+            build-info.txt
+            binaries-info.txt
+            SHA256SUMS
+          if-no-files-found: error
