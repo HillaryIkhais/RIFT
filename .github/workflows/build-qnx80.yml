@@ -10,6 +10,9 @@ name: Build QNX 8.0 target
 #
 # The workflow downloads QNX SDP 8.0 headlessly, activates the licence,
 # compiles all four binaries, and scrubs all credentials from logs.
+#
+# Following QNX's official headless installation procedure:
+# https://www.qnx.com/docs/sdp-8.0?topic=/com.qnx.doc.neutrino.prog/topic/qnx_software_center/qnx_software_center_headless.html
 
 on:
   workflow_dispatch:
@@ -80,25 +83,14 @@ jobs:
           # Clear any existing cookies
           rm -f "$JAR"
           
-          # Login - use form data to authenticate
-          # The -i flag includes the response headers for debugging
-          response=$(curl -sS -i -c "$JAR" -b "$JAR" \
-            -X POST \
-            -H "Content-Type: application/x-www-form-urlencoded" \
-            -d "userlogin=${QNX_USER}" \
-            -d "password=${QNX_PASSWORD}" \
-            https://qnx.com/account/login.html 2>&1)
+          # Login using the official QNX headless procedure
+          # Use www.qnx.com endpoint with --form for proper form handling
+          curl -sS -c "$JAR" -b "$JAR" \
+               --form-string "userlogin=${QNX_USER}" \
+               --form-string "password=${QNX_PASSWORD}" \
+               https://www.qnx.com/account/login.html > /dev/null || true
           
-          echo "=== Login response (last 20 lines) ==="
-          echo "$response" | tail -20
-          
-          echo "=== Cookie jar contents ==="
-          cat "$JAR" || echo "Empty jar"
-          
-          # Check if we got redirected to a different page (success indicator)
-          if echo "$response" | grep -qi "302\|Location:"; then
-            echo "Got redirect/response, checking session..."
-          fi
+          echo "Login cookie obtained (checking...)"
 
       - name: Download QNX Software Center
         id: download
@@ -106,19 +98,22 @@ jobs:
           set -euo pipefail
           JAR="$HOME/.qnx/myqnxcookies.auth"
           
-          echo "=== Downloading QNX Software Center installer ==="
-          # Follow redirects but verify it's an ELF binary, not HTML
-          curl -sL -o "$HOME/qnx-setup.run" "$QSC_URL" 2>&1 | tail -5
+          echo "=== Step 2: Download QNX Software Center installer ==="
+          # CRITICAL: Must send the cookie jar with the download request
+          # Following QNX's documented procedure for authenticated downloads
+          curl -fS -L --retry 3 --retry-all-errors -C - \
+               -b "$JAR" \
+               -o "$HOME/qnx-setup.run" "$QSC_URL" 2>&1 | tail -5
           
-          echo "=== Checking file type ==="
+          echo "=== Verifying installer ==="
           file_type=$(file "$HOME/qnx-setup.run")
           echo "$file_type"
           
           if echo "$file_type" | grep -qiE 'ELF|executable'; then
-            echo "::notice::Download successful - received ELF binary"
+            echo "Download successful - received ELF binary"
           else
             echo "::error::Download failed - expected ELF binary, got:"
-            head -30 "$HOME/qnx-setup.run"
+            head -20 "$HOME/qnx-setup.run"
             exit 1
           fi
           
@@ -128,7 +123,7 @@ jobs:
         run: |
           set -euo pipefail
           
-          echo "=== Installing QNX Software Center ==="
+          echo "=== Step 3: Install QNX Software Center ==="
           "$HOME/qnx-setup.run" force-override disable-auto-start \
               agree-to-license-terms "$HOME/qnx" 2>&1 | tail -10
           
@@ -144,7 +139,7 @@ jobs:
           set -euo pipefail
           CLT="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
           
-          echo "=== Activating licence and installing SDP 8.0 ==="
+          echo "=== Step 4: Activate licence and install SDP 8.0 ==="
           
           # Create options file (password won't be logged)
           umask 077
@@ -166,8 +161,11 @@ jobs:
           
           # Install the baseline
           echo "--- Installing qnx800 ---"
-          "$CLT" @/tmp/qsc-opts -cleanInstall -mirrorBaseline qnx800 \
-              -installBaseline com.qnx.qnx800 -destination "$QNX_INSTALL" 2>&1 | tail -20
+          if ! "$CLT" @/tmp/qsc-opts -cleanInstall -mirrorBaseline qnx800 \
+              -installBaseline com.qnx.qnx800 -destination "$QNX_INSTALL" 2>&1; then
+            echo "::error::SDP 8.0 installation failed"
+            exit 1
+          fi
           
           # Verify installation
           test -e "$QNX_INSTALL/qnxsdp-env.sh" || {
@@ -226,6 +224,19 @@ jobs:
 
       - name: Run host test suite
         run: python3 qnx/tests/run_all.py
+
+      - name: Release the QNX licence activation
+        if: always()
+        run: |
+          # Deactivate the keys this runner holds so the account's activation
+          # slots are not consumed by a finished CI job.
+          if [ -x "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt" ]; then
+            "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt" -deactivateAll 2>/dev/null || true
+          fi
+          # The Software Center logs the credentials; remove them before the
+          # runner is discarded.
+          rm -rf "$HOME/.qnx" "$HOME/qnx" 2>/dev/null || true
+          rm -f /tmp/qsc-opts 2>/dev/null || true
 
       - name: Upload the QNX binaries
         uses: actions/upload-artifact@v4
