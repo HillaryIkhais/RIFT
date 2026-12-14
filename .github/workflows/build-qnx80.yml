@@ -90,10 +90,24 @@ jobs:
           JAR="$HOME/.qnx/myqnxcookies.auth"
           # --form-string (not -F) so a password containing @ or < is sent
           # literally rather than being treated as a form file or a URI.
+          # 1. Login and get a session cookie
           curl -sS -c "$JAR" -b "$JAR" \
                --form-string "userlogin=$QNX_USER" \
                --form-string "password=$QNX_PASSWORD" \
                https://qnx.com/account/login.html > /dev/null
+          # Verify the login succeeded by checking the cookie jar
+          if [ ! -s "$JAR" ]; then
+            echo "::error::Login failed: no session cookie was set"
+            exit 1
+          fi
+          # The cookie should contain 'session' or similar
+          if ! grep -q "session\|auth" "$JAR"; then
+            echo "::error::Login failed: cookie jar did not contain session data"
+            echo "cookie content:"
+            cat "$JAR"
+            exit 1
+          fi
+          echo "Login cookie obtained successfully"
           curl -sS -L --retry 4 --retry-all-errors -C - -b "$JAR" \
                -o "$HOME/qnx-setup.run" "$QSC_URL"
           # A failed login returns an HTML page, not an installer.
