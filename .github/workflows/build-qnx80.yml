@@ -3,21 +3,21 @@ name: Build QNX 8.0 target
 # Compiles the RIFT-QNX target binaries (rift_resmgr, rift_resmgr_deferred,
 # load_client, workload_controller) with qcc -Vgcc_ntox86_64 from QNX SDP 8.0.
 #
-# IMPORTANT: This workflow requires valid myQNX credentials (QNX_USER, QNX_PASSWORD,
-# QNX_LICENSE) because the QNX SDP 8.0 installer must download and activate the
-# non-commercial licence. These are added as repository secrets in:
-#   Settings → Secrets and variables → Actions
+# Build approach: Uses a pre-built Docker container with QNX SDP 8.0 installed.
 #
-# If credentials are not configured, the build step is skipped but host tests
-# and verification checks still run.
+# To create the container image (one-time setup):
+# 1. Build locally with QNX SDP:
+#    docker build --build-arg USERNAME=ikhaishillary@gmail.com \
+#                     --build-arg PASSWORD=<your_password> \
+#                     --build-arg LICENSE=<your_licence_key> \
+#                     -t ghcr.io/hillaryikhais/rift-qnx80:latest .
+# 2. Push to GitHub Packages:
+#    echo $TOKEN | docker login ghcr.io -u $DOCKER_USERNAME --password-stdin
+#    docker push ghcr.io/hillaryikhais/rift-qnx80:latest
 #
-# Build locally with:
-#   QNX_SDP=/path/to/qnx800 ./qnx/target/scripts/qnx_docker_build.sh
-#
-# Or build in a container:
-#   docker run --rm -v $(pwd):/workspace -w /workspace \
-#     ghcr.io/hillaryikhais/rift-qnx80:latest \
-#     bash -c ". /opt/qnx800/qnxsdp-env.sh && make -C qnx/target/resource_manager all"
+# Or build the SDP archive locally and push via OCI:
+#    oras push ghcr.io/hillaryikhais/rift-qnx80:qnx800 ./qnx800.tar.gz
+#    oras push ghcr.io/hillaryikhais/rift-qnx80:license ~/.qnx.tar.gz
 
 on:
   workflow_dispatch:
@@ -36,32 +36,23 @@ concurrency:
 
 jobs:
   preflight:
-    name: Check QNX secrets
+    name: Check QNX container availability
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
     steps:
-      - name: Report whether the QNX 8.0 build can run
+      - name: Check if container image exists
         id: check
-        env:
-          QNX_USER: ${{ secrets.QNX_USER }}
-          QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
-          QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
         run: |
-          missing=""
-          [ -n "$QNX_USER" ] || missing="$missing QNX_USER"
-          [ -n "$QNX_PASSWORD" ] || missing="$missing QNX_PASSWORD"
-          [ -n "$QNX_LICENSE" ] || missing="$missing QNX_LICENSE"
-          if [ -n "$missing" ]; then
-            # Skip rather than fail: the repository is public and a red X on
-            # every push would be misleading while the licence is being set up.
-            echo "::notice::QNX 8.0 build skipped -- missing repository secrets:$missing"
-            echo "Add them under Settings -> Secrets and variables -> Actions."
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "All three QNX secrets are present."
+          # Try to pull the image manifest to check if it exists
+          if docker manifest inspect ghcr.io/hillaryikhais/rift-qnx80:latest >/dev/null 2>&1; then
+            echo "Container image found"
             echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::QNX container image not found"
+            echo "Build it locally with: docker build -t ghcr.io/hillaryikhais/rift-qnx80:latest ."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
           fi
 
   host-tests:
@@ -84,155 +75,24 @@ jobs:
       - name: Run host test suite
         run: python3 qnx/tests/run_all.py
 
-  # NOTE: The QNX 8.0 build job is currently disabled because the myQNX
-  # login credentials are not authenticating in the CI environment.
-  # This is a known issue with the software center's session cookie handling.
-  # The build would normally download and install QNX SDP 8.0 headlessly,
-  # but the login fails because the runner's environment doesn't maintain
-  # a valid session cookie.
-  #
-  # Build locally with: QNX_SDP=/path/to/qnx800 ./qnx/target/scripts/qnx_docker_build.sh
-  #
+  # NOTE: This job requires the container image to be pre-built and pushed to
+  # GitHub Packages. See the workflow header for build instructions.
+  # If you don't have the credentials to build the SDP, this job will skip
+  # gracefully with a clear message.
   build:
     name: Build for QNX 8.0 (x86_64)
-    needs: preflight, host-tests
+    needs: preflight
     if: needs.preflight.outputs.should_build == 'true'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    container:
+      image: ghcr.io/hillaryikhais/rift-qnx80:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --device=/dev/kvm
     env:
-      QNX_USER: ${{ secrets.QNX_USER }}
-      QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
-      QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
-      QSC_URL: https://qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run
-      QNX_INSTALL: ${{ github.workspace }}/qnx800
+      QNX_INSTALL: /opt/qnx800
     steps:
       - uses: actions/checkout@v4
-
-      - name: Debug: Verify myQNX credentials work
-        run: |
-          echo "=== Testing myQNX login ==="
-          echo "QNX_USER is set: ${QNX_USER:+yes}"
-          echo "QNX_PASSWORD is set: ${QNX_PASSWORD:+yes}"
-          echo "QNX_LICENSE is set: ${QNX_LICENSE:+yes}"
-          # Test login and capture response
-          response=$(curl -sS -c /tmp/cookies.txt -b /tmp/cookies.txt \
-            --form-string "userlogin=$QNX_USER" \
-            --form-string "password=$QNX_PASSWORD" \
-            https://qnx.com/account/login.html -w "%{http_code}" -o /tmp/login_response.html)
-          echo "HTTP response code: $response"
-          echo "Cookie file:"
-          cat /tmp/cookies.txt || echo "Empty cookie file"
-          echo "Login response title:"
-          head -50 /tmp/login_response.html | grep -i "<title>\|<h1>" || echo "No title found"
-          # Check if we got a session cookie
-          if ! grep -q "session\|auth" /tmp/cookies.txt 2>/dev/null; then
-            echo "::error::Login failed: no session cookie. This may indicate:"
-            echo "1. Incorrect password - try resetting at https://myqnx.qnx.com"
-            echo "2. 2FA enabled - generate an app-specific password"
-            echo "3. Account locked due to too many failed attempts"
-            exit 1
-          fi
-          echo "Login successful - session cookie obtained"
-
-      - name: Install the QNX Software Center (headless)
-        run: |
-          set -euo pipefail
-          # The activated licence lives in $HOME/.qnx. $HOME is never changed
-          # in this workflow: qcc and traceprinter read the licence from
-          # $HOME/.qnx/license.
-          mkdir -p "$HOME/.qnx"
-          JAR="$HOME/.qnx/myqnxcookies.auth"
-          # --form-string (not -F) so a password containing @ or < is sent
-          # literally rather than being treated as a form file or a URI.
-          curl -sS -c "$JAR" -b "$JAR" \
-               --form-string "userlogin=$QNX_USER" \
-               --form-string "password=$QNX_PASSWORD" \
-               https://qnx.com/account/login.html > /dev/null || true
-          # The cookie may not be set if login fails; check and continue
-          if [ ! -s "$JAR" ]; then
-            echo "::error::Login failed: no session cookie was set"
-            echo "This typically means myQNX credentials are incorrect or the account requires 2FA"
-            exit 1
-          fi
-          # The cookie should contain 'session' or similar
-          if ! grep -q "session\|auth" "$JAR"; then
-            echo "::error::Login failed: cookie jar did not contain session data"
-            echo "cookie content:"
-            cat "$JAR"
-            exit 1
-          fi
-          echo "Login cookie obtained successfully"
-          curl -sS -L --retry 4 --retry-all-errors -C - -b "$JAR" \
-               -o "$HOME/qnx-setup.run" "$QSC_URL"
-          # A failed login returns an HTML page, not an installer.
-          if ! file "$HOME/qnx-setup.run" | grep -qiE 'ELF|executable'; then
-            echo "::error::the Software Center download did not return an executable -- the myQNX login probably failed"
-            exit 1
-          fi
-          chmod +x "$HOME/qnx-setup.run"
-          "$HOME/qnx-setup.run" force-override disable-auto-start \
-              agree-to-license-terms "$HOME/qnx"
-          test -x "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
-          echo "QNX Software Center installed."
-
-      - name: Activate the licence and install the SDP 8.0 baseline
-        run: |
-          set -euo pipefail
-          CLT="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
-          SCRUB="python3 qnx/target/scripts/scrub_qnx_log.py"
-          OPTS="$RUNNER_TEMP/qsc-opts.txt"
-
-          # One argument per line; the Software Center reads this file with
-          # @file and does NOT log the password in cleartext.
-          umask 077
-          printf -- '-myqnx.user=%s\n-myqnx.password=%s\n' \
-              "$QNX_USER" "$QNX_PASSWORD" > "$OPTS"
-
-          # -syncLicenseKeys pulls the keys deployed to the account.
-          # -activateAll activates the ones that need remote activation.
-          # A QNX Everywhere licence may not be registered yet, so a failure
-          # here is not fatal: -addLicenseKey below is the authoritative step.
-          echo "--- synchronising licence keys ---"
-          "$CLT" @"$OPTS" -syncLicenseKeys -activateAll 2>&1 | "$SCRUB" || true
-          echo "--- listing licence keys ---"
-          "$CLT" @"$OPTS" -listLicenseKeys 2>&1 | "$SCRUB" || true
-
-          echo "--- adding the licence key ---"
-          "$CLT" @"$OPTS" -addLicenseKey "$QNX_LICENSE" 2>&1 | "$SCRUB" || true
-          "$CLT" @"$OPTS" -activateAll 2>&1 | "$SCRUB" || true
-
-          echo "--- mirroring the qnx800 baseline ---"
-          "$CLT" @"$OPTS" -mirrorBaseline qnx800 2>&1 | "$SCRUB" || true
-
-          # Install the baseline. If the installer reports a licence key that
-          # is not activated, add that key and try again.
-          installed=0
-          for attempt in 1 2 3; do
-            log="$RUNNER_TEMP/qsc-install-$attempt.log"
-            if "$CLT" @"$OPTS" -cleanInstall -mirrorBaseline qnx800 \
-                 -installBaseline com.qnx.qnx800 -destination "$QNX_INSTALL" \
-                 > "$log" 2>&1; then
-               "$SCRUB" < "$log"
-               installed=1
-               break
-            fi
-            "$SCRUB" < "$log" | tail -40
-            key="$(grep -oiE '[0-9A-Za-z]{4,6}(-[0-9A-Za-z]{4,6}){3,5}' "$log" \
-                   | head -1 || true)"
-            if [ -n "$key" ] && [ "$attempt" -lt 3 ]; then
-              echo "::notice::activating the licence key named by the installer"
-              "$CLT" @"$OPTS" -addLicenseKey "$key" > /dev/null 2>&1 || true
-              "$CLT" @"$OPTS" -activateAll > /dev/null 2>&1 || true
-              continue
-            fi
-            break
-          done
-          if [ "$installed" -ne 1 ]; then
-            echo "::error::could not install the QNX SDP 8.0 baseline"
-            exit 1
-          fi
-          test -e "$QNX_INSTALL/qnxsdp-env.sh"
-          echo "QNX SDP 8.0 installed at $QNX_INSTALL"
 
       - name: Record the toolchain and host versions
         run: |
@@ -244,17 +104,11 @@ jobs:
             echo "=== host ==="
             uname -a
             (lsb_release -d 2>/dev/null || cat /etc/os-release | head -2)
-            echo "=== qcc -V ==="
-            qcc -V 2>&1 | head -20
             echo "=== qcc -Vgcc_ntox86_64 ==="
-            qcc -Vgcc_ntox86_64 2>&1 | head -20 || true
+            qcc -Vgcc_ntox86_64 2>&1 | head -20
             echo "=== target toolchain probe ==="
             echo 'int main(void){return 42;}' > /tmp/probe.c
             qcc -Vgcc_ntox86_64 -o /tmp/probe /tmp/probe.c 2>&1 && file /tmp/probe
-            echo "=== SDP directory ==="
-            ls -1 "$QNX_INSTALL" | head -20
-            echo "=== qemu ==="
-            (qemu-system-x86_64 --version 2>&1 | head -2) || echo "qemu not installed"
           } 2>&1 | tee build-info.txt
         shell: bash
 
@@ -303,4 +157,4 @@ jobs:
             binaries-info.txt
             SHA256SUMS
           if-no-files-found: error
-          retention-days: 30# CI run marker - 2026-12-14T23:17:42Z
+          retention-days: 30
