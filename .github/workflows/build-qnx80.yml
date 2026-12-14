@@ -4,9 +4,9 @@ name: Build QNX 8.0 target
 # load_client, workload_controller) with qcc -Vgcc_ntox86_64 from QNX SDP 8.0.
 #
 # Required repository secrets (Settings → Secrets and variables → Actions):
-#   MYQNX_USER      myQNX account email (e.g., ikhaishillary@gmail.com)
-#   MYQNX_PASSWORD  myQNX password
-#   MYQNX_LICENSE   deployed non-commercial licence key from myQNX License Manager
+#   QNX_USER      myQNX account email (e.g., ikhaishillary@gmail.com)
+#   QNX_PASSWORD  myQNX password
+#   QNX_LICENSE   deployed non-commercial licence key from myQNX License Manager
 #
 # The workflow downloads QNX SDP 8.0 headlessly, activates the licence,
 # compiles all four binaries, and scrubs all credentials from logs.
@@ -37,14 +37,14 @@ jobs:
       - name: Report whether the QNX 8.0 build can run
         id: check
         env:
-          MYQNX_USER: ${{ secrets.MYQNX_USER }}
-          MYQNX_PASSWORD: ${{ secrets.MYQNX_PASSWORD }}
-          MYQNX_LICENSE: ${{ secrets.MYQNX_LICENSE }}
+          QNX_USER: ${{ secrets.QNX_USER }}
+          QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
+          QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
         run: |
           missing=""
-          [ -n "$MYQNX_USER" ] || missing="$missing MYQNX_USER"
-          [ -n "$MYQNX_PASSWORD" ] || missing="$missing MYQNX_PASSWORD"
-          [ -n "$MYQNX_LICENSE" ] || missing="$missing MYQNX_LICENSE"
+          [ -n "$QNX_USER" ] || missing="$missing QNX_USER"
+          [ -n "$QNX_PASSWORD" ] || missing="$missing QNX_PASSWORD"
+          [ -n "$QNX_LICENSE" ] || missing="$missing QNX_LICENSE"
           if [ -n "$missing" ]; then
             echo "::notice::QNX 8.0 build skipped -- missing repository secrets:$missing"
             echo "Add them under Settings → Secrets and variables → Actions."
@@ -61,9 +61,9 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     env:
-      MYQNX_USER: ${{ secrets.MYQNX_USER }}
-      MYQNX_PASSWORD: ${{ secrets.MYQNX_PASSWORD }}
-      MYQNX_LICENSE: ${{ secrets.MYQNX_LICENSE }}
+      QNX_USER: ${{ secrets.QNX_USER }}
+      QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
+      QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
       QSC_URL: https://qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run
       QNX_INSTALL: ${{ github.workspace }}/qnx800
     steps:
@@ -77,33 +77,64 @@ jobs:
           mkdir -p "$HOME/.qnx"
           JAR="$HOME/.qnx/myqnxcookies.auth"
           
-          # Login - use curl without form-string to avoid escaping issues
-          curl -v -c "$JAR" -b "$JAR" \
-            -d "userlogin=${MYQNX_USER}" \
-            -d "password=${MYQNX_PASSWORD}" \
-            https://qnx.com/account/login.html 2>&1 | tail -20
+          # Clear any existing cookies
+          rm -f "$JAR"
           
-          echo "=== Checking cookie jar ==="
+          # Login - use form data to authenticate
+          # The -i flag includes the response headers for debugging
+          response=$(curl -sS -i -c "$JAR" -b "$JAR" \
+            -X POST \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            -d "userlogin=${QNX_USER}" \
+            -d "password=${QNX_PASSWORD}" \
+            https://qnx.com/account/login.html 2>&1)
+          
+          echo "=== Login response (last 20 lines) ==="
+          echo "$response" | tail -20
+          
+          echo "=== Cookie jar contents ==="
           cat "$JAR" || echo "Empty jar"
           
-          # Check if login succeeded by trying to access the download
-          echo "=== Step 2: Download QNX Software Center ==="
+          # Check if we got redirected to a different page (success indicator)
+          if echo "$response" | grep -qi "302\|Location:"; then
+            echo "Got redirect/response, checking session..."
+          fi
+
+      - name: Download QNX Software Center
+        id: download
+        run: |
+          set -euo pipefail
+          JAR="$HOME/.qnx/myqnxcookies.auth"
+          
+          echo "=== Downloading QNX Software Center installer ==="
+          # Follow redirects but verify it's an ELF binary, not HTML
           curl -sL -o "$HOME/qnx-setup.run" "$QSC_URL" 2>&1 | tail -5
           
-          if ! file "$HOME/qnx-setup.run" | grep -qiE 'ELF|executable'; then
+          echo "=== Checking file type ==="
+          file_type=$(file "$HOME/qnx-setup.run")
+          echo "$file_type"
+          
+          if echo "$file_type" | grep -qiE 'ELF|executable'; then
+            echo "::notice::Download successful - received ELF binary"
+          else
             echo "::error::Download failed - expected ELF binary, got:"
-            file "$HOME/qnx-setup.run"
-            head -20 "$HOME/qnx-setup.run"
+            head -30 "$HOME/qnx-setup.run"
             exit 1
           fi
           
-          echo "=== Step 3: Install QNX Software Center ==="
           chmod +x "$HOME/qnx-setup.run"
+
+      - name: Install QNX Software Center
+        run: |
+          set -euo pipefail
+          
+          echo "=== Installing QNX Software Center ==="
           "$HOME/qnx-setup.run" force-override disable-auto-start \
               agree-to-license-terms "$HOME/qnx" 2>&1 | tail -10
           
           if [ ! -x "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt" ]; then
             echo "::error::QNX Software Center not installed properly"
+            ls -la "$HOME/qnx/" 2>&1 || true
             exit 1
           fi
           echo "QNX Software Center installed."
@@ -112,41 +143,31 @@ jobs:
         run: |
           set -euo pipefail
           CLT="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
-          QNX_SDP_URL="https://qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run"
           
           echo "=== Activating licence and installing SDP 8.0 ==="
           
           # Create options file (password won't be logged)
           umask 077
           cat > /tmp/qsc-opts << EOF
-          -myqnx.user=${MYQNX_USER}
-          -myqnx.password=${MYQNX_PASSWORD}
+          -myqnx.user=${QNX_USER}
+          -myqnx.password=${QNX_PASSWORD}
           EOF
           
           # Sync and activate license
           echo "--- Syncing licence keys ---"
-          "$CLT" @/tmp/qsc-opts -syncLicenseKeys -activateAll 2>&1 || true
+          "$CLT" @/tmp/qsc-opts -syncLicenseKeys -activateAll 2>&1 | tail -10 || true
           
           echo "--- Adding licence key ---"
-          "$CLT" @/tmp/qsc-opts -addLicenseKey "$MYQNX_LICENSE" 2>&1 || true
-          "$CLT" @/tmp/qsc-opts -activateAll 2>&1 || true
+          "$CLT" @/tmp/qsc-opts -addLicenseKey "$QNX_LICENSE" 2>&1 | tail -10 || true
+          "$CLT" @/tmp/qsc-opts -activateAll 2>&1 | tail -10 || true
           
           echo "--- Mirroring and installing qnx800 baseline ---"
-          "$CLT" @/tmp/qsc-opts -mirrorBaseline qnx800 2>&1 || true
+          "$CLT" @/tmp/qsc-opts -mirrorBaseline qnx800 2>&1 | tail -10 || true
           
           # Install the baseline
+          echo "--- Installing qnx800 ---"
           "$CLT" @/tmp/qsc-opts -cleanInstall -mirrorBaseline qnx800 \
-              -installBaseline com.qnx.qnx800 -destination "$QNX_INSTALL" 2>&1 || {
-            echo "::warning::Initial install attempt had issues, trying alternate approach"
-            
-            # Try listing available baselines
-            echo "--- Listing available baselines ---"
-            "$CLT" @/tmp/qsc-opts -listBaselines 2>&1 || true
-            
-            # Retry clean install
-            "$CLT" @/tmp/qsc-opts -cleanInstall -mirrorBaseline qnx800 \
-                -installBaseline com.qnx.qnx800 -destination "$QNX_INSTALL"
-          }
+              -installBaseline com.qnx.qnx800 -destination "$QNX_INSTALL" 2>&1 | tail -20
           
           # Verify installation
           test -e "$QNX_INSTALL/qnxsdp-env.sh" || {
