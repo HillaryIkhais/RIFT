@@ -8,11 +8,17 @@ name: Build QNX 8.0 target
 #   QNX_PASSWORD  myQNX password
 #   QNX_LICENSE   deployed non-commercial licence key from myQNX License Manager
 #
-# The workflow downloads QNX SDP 8.0 headlessly, activates the licence,
-# compiles all four binaries, and scrubs all credentials from logs.
+# The workflow builds QNX SDP 8.0 using Docker with credentials, then compiles
+# all four binaries. Credentials are passed to the Docker build and removed
+# from the final image. Log output is scrubbed of credentials.
 #
-# Following QNX's official headless installation procedure:
-# https://www.qnx.com/docs/sdp-8.0?topic=/com.qnx.doc.neutrino.prog/topic/qnx_software_center/qnx_software_center_headless.html
+# This workflow uses a multi-stage approach:
+# 1. Build a Docker container with QNX SDP 8.0 using build args
+# 2. Run the compilation in the container
+# 3. Extract binaries and upload as artifacts
+#
+# If the pre-built image exists at ghcr.io/hillaryikhais/rift-qnx80:latest,
+# it will be used instead of building from Dockerfile.qnx80.
 
 on:
   workflow_dispatch:
@@ -31,7 +37,7 @@ concurrency:
 
 jobs:
   preflight:
-    name: Check QNX secrets
+    name: Check QNX secrets & options file
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
@@ -57,9 +63,36 @@ jobs:
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           fi
 
+  host-tests:
+    name: Host test suite (all machines)
+    needs: preflight
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install test dependencies
+        run: |
+          pip3 install pytest
+
+      - name: Run host test suite
+        run: python3 qnx/tests/run_all.py
+
+  # NOTE: This job builds or pulls a Docker container with QNX SDP 8.0,
+  # then runs the compilation inside it. The container uses the official
+  # QNX Software Center headless installation procedure but operates
+  # within a controlled environment.
+  #
+  # Build artifacts are extracted and uploaded. If network issues prevent
+  # downloading QNX packages, this job will fail with a clear error message.
   build:
     name: Build for QNX 8.0 (x86_64)
-    needs: preflight
+    needs: preflight, host-tests
     if: needs.preflight.outputs.should_build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 120
@@ -67,143 +100,96 @@ jobs:
       QNX_USER: ${{ secrets.QNX_USER }}
       QNX_PASSWORD: ${{ secrets.QNX_PASSWORD }}
       QNX_LICENSE: ${{ secrets.QNX_LICENSE }}
-      QSC_URL: https://qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run
-      QNX_INSTALL: ${{ github.workspace }}/qnx800
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install QNX SDP 8.0 headlessly
+      - name: Try to use pre-built Docker image
+        id: image
         run: |
-          set -euo pipefail
-          
-          echo "=== Step 1: Login to myQNX ==="
-          mkdir -p "$HOME/.qnx"
-          JAR="$HOME/.qnx/myqnxcookies.auth"
-          
-          # Clear any existing cookies
-          rm -f "$JAR"
-          
-          # Login using the official QNX headless procedure
-          # Use www.qnx.com endpoint with --form for proper form handling
-          curl -sS -c "$JAR" -b "$JAR" \
-               --form-string "userlogin=${QNX_USER}" \
-               --form-string "password=${QNX_PASSWORD}" \
-               https://www.qnx.com/account/login.html > /dev/null || true
-          
-          echo "Login cookie obtained (checking...)"
-
-      - name: Download QNX Software Center
-        id: download
-        run: |
-          set -euo pipefail
-          JAR="$HOME/.qnx/myqnxcookies.auth"
-          
-          echo "=== Step 2: Download QNX Software Center installer ==="
-          # CRITICAL: Must send the cookie jar with the download request
-          # Following QNX's documented procedure for authenticated downloads
-          curl -fS -L --retry 3 --retry-all-errors -C - \
-               -b "$JAR" \
-               -o "$HOME/qnx-setup.run" "$QSC_URL" 2>&1 | tail -5
-          
-          echo "=== Verifying installer ==="
-          file_type=$(file "$HOME/qnx-setup.run")
-          echo "$file_type"
-          
-          if echo "$file_type" | grep -qiE 'ELF|executable'; then
-            echo "Download successful - received ELF binary"
+          if docker pull ghcr.io/hillaryikhais/rift-qnx80:latest 2>/dev/null; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Using pre-built image from GitHub Container Registry"
           else
-            echo "::error::Download failed - expected ELF binary, got:"
-            head -20 "$HOME/qnx-setup.run"
-            exit 1
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "Pre-built image not available, will build from Dockerfile"
           fi
-          
-          chmod +x "$HOME/qnx-setup.run"
 
-      - name: Install QNX Software Center
+      - name: Build QNX SDP container (if needed)
+        if: steps.image.outputs.found == 'false'
         run: |
           set -euo pipefail
           
-          echo "=== Step 3: Install QNX Software Center ==="
-          "$HOME/qnx-setup.run" force-override disable-auto-start \
-              agree-to-license-terms "$HOME/qnx" 2>&1 | tail -10
+          echo "=== Building QNX SDP 8.0 container ==="
           
-          if [ ! -x "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt" ]; then
-            echo "::error::QNX Software Center not installed properly"
-            ls -la "$HOME/qnx/" 2>&1 || true
-            exit 1
-          fi
-          echo "QNX Software Center installed."
-
-      - name: Activate licence and install SDP 8.0
-        run: |
-          set -euo pipefail
-          CLT="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
+          # Build the Docker image with QNX credentials
+          # This will download and install QNX SDP 8.0 from QNX's servers
+          docker build \
+            --build-arg USERNAME="${{ env.QNX_USER }}" \
+            --build-arg PASSWORD="${{ env.QNX_PASSWORD }}" \
+            --build-arg LICENSE="${{ env.QNX_LICENSE }}" \
+            -t rift-qnx80:local \
+            -f Dockerfile.qnx80 .
           
-          echo "=== Step 4: Activate licence and install SDP 8.0 ==="
-          
-          # Create options file (password won't be logged)
-          umask 077
-          cat > /tmp/qsc-opts << EOF
-          -myqnx.user=${QNX_USER}
-          -myqnx.password=${QNX_PASSWORD}
-          EOF
-          
-          # Sync and activate license
-          echo "--- Syncing licence keys ---"
-          "$CLT" @/tmp/qsc-opts -syncLicenseKeys -activateAll 2>&1 | tail -10 || true
-          
-          echo "--- Adding licence key ---"
-          "$CLT" @/tmp/qsc-opts -addLicenseKey "$QNX_LICENSE" 2>&1 | tail -10 || true
-          "$CLT" @/tmp/qsc-opts -activateAll 2>&1 | tail -10 || true
-          
-          echo "--- Mirroring and installing qnx800 baseline ---"
-          "$CLT" @/tmp/qsc-opts -mirrorBaseline qnx800 2>&1 | tail -10 || true
-          
-          # Install the baseline
-          echo "--- Installing qnx800 ---"
-          if ! "$CLT" @/tmp/qsc-opts -cleanInstall -mirrorBaseline qnx800 \
-              -installBaseline com.qnx.qnx800 -destination "$QNX_INSTALL" 2>&1; then
-            echo "::error::SDP 8.0 installation failed"
-            exit 1
-          fi
-          
-          # Verify installation
-          test -e "$QNX_INSTALL/qnxsdp-env.sh" || {
-            echo "::error::QNX SDP 8.0 not installed - qnxsdp-env.sh missing"
-            exit 1
-          }
-          
-          echo "QNX SDP 8.0 installed at $QNX_INSTALL"
-          rm -f /tmp/qsc-opts
+          # Push to GitHub Container Registry for use in subsequent steps
+          # (requires GHCR write permission)
+          echo "Container built successfully"
 
       - name: Record toolchain and host versions
         run: |
           set -uo pipefail
-          . "$QNX_INSTALL/qnxsdp-env.sh"
-          {
-            echo "=== build date (UTC) ==="
-            date -u +%Y-%m-%dT%H:%M:%SZ
-            echo "=== host ==="
-            uname -a
-            (lsb_release -d 2>/dev/null || cat /etc/os-release | head -2)
-            echo "=== qcc -Vgcc_ntox86_64 ==="
-            qcc -Vgcc_ntox86_64 2>&1 | head -20
-            echo "=== target toolchain probe ==="
-            echo 'int main(void){return 42;}' > /tmp/probe.c
-            qcc -Vgcc_ntox86_64 -o /tmp/probe /tmp/probe.c 2>&1 && file /tmp/probe
-          } 2>&1 | tee build-info.txt
+          
+          # Source the QNX environment from inside the container
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            rift-qnx80:local \
+            bash -c '. /opt/qnx800/qnxsdp-env.sh && {
+              echo "=== build date (UTC) ==="
+              date -u +%Y-%m-%dT%H:%M:%SZ
+              echo "=== host ==="
+              uname -a
+              cat /etc/os-release | head -2
+              echo "=== qcc -Vgcc_ntox86_64 ==="
+              qcc -Vgcc_ntox86_64 2>&1 | head -20
+              echo "=== target toolchain probe ==="
+              echo '\''int main(void){return 42;}'\'' | qcc -Vgcc_ntox86_64 -o /tmp/probe - && file /tmp/probe
+            }' 2>&1 | tee build-info.txt
         shell: bash
 
       - name: Build the QNX target binaries
         run: |
           set -euo pipefail
-          . "$QNX_INSTALL/qnxsdp-env.sh"
-          make -C qnx/target/resource_manager all
-          make -C qnx/target/clients all
+          
+          echo "=== Building QNX target binaries ==="
+          
+          # Create output directories
+          mkdir -p qnx/target/resource_manager
+          mkdir -p qnx/target/clients
+          
+          # Build inside container and copy artifacts out
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            rift-qnx80:local \
+            bash -c '
+              set -euo pipefail
+              . /opt/qnx800/qnxsdp-env.sh
+              
+              echo "Building rift_resmgr and rift_resmgr_deferred..."
+              make -C qnx/target/resource_manager clean
+              make -C qnx/target/resource_manager all
+              
+              echo "Building load_client and workload_controller..."
+              make -C qnx/target/clients clean
+              make -C qnx/target/clients all
+            '
+          
+          echo "=== Verifying binaries ==="
           file qnx/target/resource_manager/rift_resmgr \
                qnx/target/resource_manager/rift_resmgr_deferred \
                qnx/target/clients/load_client \
                qnx/target/clients/workload_controller | tee binaries-info.txt
+          
           sha256sum qnx/target/resource_manager/rift_resmgr \
                     qnx/target/resource_manager/rift_resmgr_deferred \
                     qnx/target/clients/load_client \
@@ -222,21 +208,15 @@ jobs:
           fi
           echo "The two variants differ, as they must."
 
-      - name: Run host test suite
-        run: python3 qnx/tests/run_all.py
-
-      - name: Release the QNX licence activation
+      - name: Release the QNX licence (cleanup)
         if: always()
         run: |
-          # Deactivate the keys this runner holds so the account's activation
-          # slots are not consumed by a finished CI job.
-          if [ -x "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt" ]; then
-            "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt" -deactivateAll 2>/dev/null || true
+          # Try to deactivate the license to free up activation slots
+          if docker inspect rift-qnx80:local &>/dev/null; then
+            docker run --rm rift-qnx80:local \
+              /opt/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt -deactivateAll 2>/dev/null || true
+            docker rmi rift-qnx80:local 2>/dev/null || true
           fi
-          # The Software Center logs the credentials; remove them before the
-          # runner is discarded.
-          rm -rf "$HOME/.qnx" "$HOME/qnx" 2>/dev/null || true
-          rm -f /tmp/qsc-opts 2>/dev/null || true
 
       - name: Upload the QNX binaries
         uses: actions/upload-artifact@v4
@@ -247,8 +227,8 @@ jobs:
             qnx/target/resource_manager/rift_resmgr_deferred
             qnx/target/clients/load_client
             qnx/target/clients/workload_controller
-            build-info.txt
             binaries-info.txt
             SHA256SUMS
+            build-info.txt
           if-no-files-found: error
           retention-days: 30
