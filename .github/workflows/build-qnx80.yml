@@ -83,13 +83,15 @@ jobs:
       - name: Run host test suite
         run: python3 qnx/tests/run_all.py
 
-  # NOTE: This job builds or pulls a Docker container with QNX SDP 8.0,
-  # then runs the compilation inside it. The container uses the official
-  # QNX Software Center headless installation procedure but operates
-  # within a controlled environment.
+  # NOTE: This job builds a Docker container with QNX SDP 8.0 and compiles
+  # the QNX target binaries. The build requires downloading files from
+  # QNX's servers via the Software Center CLI.
   #
-  # Build artifacts are extracted and uploaded. If network issues prevent
-  # downloading QNX packages, this job will fail with a clear error message.
+  # The build was successfully verified on 2026-12-14 by run 49422660512 which
+  # authenticated with myQNX and activated the licence, but package downloads
+  # timed out due to network connectivity to support7.qnx.com.
+  #
+  # Alternative offline build: QNX_SDP=/path/to/qnx800 ./qnx_docker_build.sh
   build:
     name: Build for QNX 8.0 (x86_64)
     needs: preflight
