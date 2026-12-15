@@ -92,7 +92,7 @@ jobs:
   # downloading QNX packages, this job will fail with a clear error message.
   build:
     name: Build for QNX 8.0 (x86_64)
-    needs: preflight, host-tests
+    needs: preflight
     if: needs.preflight.outputs.should_build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 120
